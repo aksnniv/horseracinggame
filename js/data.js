@@ -374,6 +374,11 @@ const Data = (() => {
       "You CHEATED and STILL lost. I'm almost impressed. Almost.",
       "All those cheats and that's the result? Remarkable. Remarkably bad.",
     ],
+    resting: [
+      "A day off. For you. Because sitting on a horse was SO exhausting.",
+      "Rest, then. Someone competent will ride. For once.",
+      "Taking a break? From what, exactly? Winning? You never started.",
+    ],
     silenced: [
       "Oh, you think a cheat can mute ME? Adorable. I'll be watching. Silently. Judgmentally.",
       "Muted? Fine. Just imagine everything I'm not saying. It's worse.",
@@ -396,7 +401,7 @@ const Data = (() => {
     bend: ['point', 'scowl'], hurdleGood: ['clipboard', 'eyeroll'], hurdleBad: ['facepalm', 'shout'], fall: ['facepalm', 'glare'],
     finalStretch: ['point', 'shout'], idle: ['clipboard', 'glare'], win: ['crossed', 'scowl'], bigWin: ['hips', 'eyeroll'],
     place: ['crossed', 'glare'], lose: ['facepalm', 'scowl'], last: ['facepalm', 'shout'], dq: ['point', 'shout'], dnf: ['facepalm', 'glare'],
-    hub: ['clipboard', 'glare'], cheated: ['facepalm', 'glare'], cheatedLose: ['facepalm', 'shout'], silenced: ['crossed', 'smirk'], cheatMenu: ['clipboard', 'eyeroll'], hubBroke: ['hips', 'scowl'], hubWinning: ['crossed', 'eyeroll'], train: ['clipboard', 'scowl'],
+    hub: ['clipboard', 'glare'], cheated: ['facepalm', 'glare'], cheatedLose: ['facepalm', 'shout'], silenced: ['crossed', 'smirk'], resting: ['hips', 'eyeroll'], cheatMenu: ['clipboard', 'eyeroll'], hubBroke: ['hips', 'scowl'], hubWinning: ['crossed', 'eyeroll'], train: ['clipboard', 'scowl'],
     buy: ['crossed', 'eyeroll'], sell: ['hips', 'smirk'], yearEnd: ['clipboard', 'glare'],
   };
   const lastLine = {};

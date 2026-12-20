@@ -337,7 +337,7 @@ const Career = (() => {
   function availableRiders(s, raceId, exceptHorseId = null) {
     const inRace = s.entries.filter(e => e.raceId === raceId && e.horseId !== exceptHorseId).map(e => e.rider);
     const out = [];
-    if (!inRace.includes('player')) out.push('player');
+    if (!s.playerRest && !inRace.includes('player')) out.push('player');
     for (const j of s.jockeys) {
       const mine = s.entries.filter(e => e.rider === j.id && e.horseId !== exceptHorseId).length;
       if (!inRace.includes(j.id) && mine < D.JOCKEY_RIDES_PER_WEEK) out.push(j.id);
@@ -354,6 +354,36 @@ const Career = (() => {
     s.entries = s.entries.filter(e => e.horseId !== horseId);
     s.entries.push({ raceId, horseId, rider, auto });
     return null;
+  }
+  /** The horse's regular jockey ('player' or a hired jockey id), if still valid. */
+  function regularRider(s, h) {
+    if (!h || !h.jockey) return null;
+    if (h.jockey === 'player') return 'player';
+    return s.jockeys.some(j => j.id === h.jockey) ? h.jockey : null;
+  }
+  function setRegular(s, horseId, rider) {
+    const h = s.horses.find(x => x.id === horseId);
+    if (!h) return 'Not found';
+    h.jockey = rider || null;
+    const e = s.entries.find(x => x.horseId === horseId);
+    if (e && rider && e.rider !== rider) {
+      if (availableRiders(s, e.raceId, horseId).includes(rider)) { e.rider = rider; e.auto = false; }
+      else return 'Regular jockey set, but they are not free for this week\'s race; the current rider keeps the ride.';
+    }
+    return null;
+  }
+  /** Rest your own rider: you take no rides. Your entries are handed to a free hired jockey, or scratched. */
+  function setPlayerRest(s, on) {
+    s.playerRest = !!on;
+    const res = { moved: 0, scratched: 0 };
+    if (!on) return res;
+    for (const e of s.entries.filter(x => x.rider === 'player')) {
+      const free = availableRiders(s, e.raceId, e.horseId).filter(x => x !== 'player')
+        .sort((a, b) => s.jockeys.find(j => j.id === b).skill - s.jockeys.find(j => j.id === a).skill);
+      if (free.length) { e.rider = free[0]; res.moved++; }
+      else { s.entries = s.entries.filter(x => x !== e); res.scratched++; }
+    }
+    return res;
   }
   function setRider(s, horseId, rider) {
     const e = s.entries.find(x => x.horseId === horseId);
@@ -523,6 +553,7 @@ const Career = (() => {
     if (!j) return;
     s.jockeys = s.jockeys.filter(x => x !== j);
     s.entries = s.entries.filter(e => e.rider !== id);
+    for (const h of s.horses) if (h.jockey === id) h.jockey = null;
     addNews(s, `Jockey ${j.name} has left the stable.`);
   }
   function hireManager(s, tier) {
@@ -611,10 +642,14 @@ const Career = (() => {
       if (inRace.length >= (s.auto.doubles ? D.MAX_OWN_PER_RACE : 1)) continue;
       if (!eligibility(s, c.h, c.r).ok) continue;
       const free = availableRiders(s, c.r.id);
-      const hired = free.filter(x => x !== 'player').sort((a, b) => s.jockeys.find(j => j.id === b).skill - s.jockeys.find(j => j.id === a).skill);
+      // jockeys who are the regular rider of another managed horse still waiting for a race go last
+      const reserved = id => cands.some(o => o.h !== c.h && !done.has(o.h.id) && regularRider(s, o.h) === id);
+      const hired = free.filter(x => x !== 'player').sort((a, b) => (reserved(a) - reserved(b)) || (s.jockeys.find(j => j.id === b).skill - s.jockeys.find(j => j.id === a).skill));
       let rider = null;
       const canPlayer = free.includes('player') && s.auto.riders !== 'hired';
-      if (canPlayer && (s.auto.riders === 'you' || !playerAuto)) rider = 'player';
+      const reg = regularRider(s, c.h);
+      if (reg && free.includes(reg) && (reg !== 'player' || canPlayer)) rider = reg;
+      else if (canPlayer && (s.auto.riders === 'you' || !playerAuto)) rider = 'player';
       else if (hired.length) rider = hired[0];
       else if (canPlayer && s.auto.riders === 'best' && !s.jockeys.length) rider = 'player';
       if (!rider) continue;
@@ -812,6 +847,6 @@ const Career = (() => {
   return {
     the, STATS, PROFILES, rating, potRating, flatRating, makeHorse, sexLabel, value, horseSprite, generateCalendar, newCareer, starterChoices,
     save, load, hasSave, wipe, addNews, capacity, breedCapacity, upgradeCost, upgrade, refreshMarket, buy, sell, retireToBreeding, releaseBreeder,
-    breedOptions, breed, eligibility, raceConfig, riderInfo, availableRiders, ridesThisWeek, enter, setRider, refreshStaffMarket, wages, hireJockey, entryFee, buyPrice, signFee, studFee, releaseJockey, hireManager, fireManager, managedHorses, isManaged, managerPlan, expectedValue, buildField, aiRunnerCfg, applyResult, trainingPreview, advanceWeek, standings, upkeep, placeStr,
+    breedOptions, breed, eligibility, raceConfig, riderInfo, availableRiders, ridesThisWeek, enter, setRider, regularRider, setRegular, setPlayerRest, refreshStaffMarket, wages, hireJockey, entryFee, buyPrice, signFee, studFee, releaseJockey, hireManager, fireManager, managedHorses, isManaged, managerPlan, expectedValue, buildField, aiRunnerCfg, applyResult, trainingPreview, advanceWeek, standings, upkeep, placeStr,
   };
 })();

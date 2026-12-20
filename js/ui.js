@@ -236,7 +236,7 @@ const UI = (() => {
       <h2>Racing String <small>${hs.length}/${C.capacity(S)}</small></h2>
       ${hs.length ? '' : '<p class="muted">You have no racehorses. Visit the Market or wait for a foal.</p>'}
       <div class="hlist">
-        ${hs.map(h => horseCard(h, { extra: `<span class="chip plan">${entryLabel(h)}</span>${C.isManaged(S, h) ? '<span class="chip gold">Managed</span>' : ''}` })).join('')}
+        ${hs.map(h => horseCard(h, { extra: `<span class="chip plan">${entryLabel(h)}</span>${C.isManaged(S, h) ? '<span class="chip gold">Managed</span>' : ''}${C.regularRider(S, h) ? `<span class="chip">Jockey: ${esc(C.riderInfo(S, C.regularRider(S, h)).name)}</span>` : ''}` })).join('')}
       </div>
       <p class="muted">Click a horse to set its training plan, see its stats, sell it or retire it.</p>`;
   }
@@ -258,7 +258,10 @@ const UI = (() => {
           const entered = mine.length > 0;
           const room = mine.length < D.MAX_OWN_PER_RACE;
           const riders = C.availableRiders(S, r.id);
-          const enterUI = room && any ? (riders.length ? `<select id="sel_${r.id}">${opts}</select> <select id="rid_${r.id}">${riderOptions(r.id, null, riders[0])}</select> <button class="btn tiny" data-act="enter" data-r="${r.id}">Enter</button>` : '<small class="muted">No free rider. Hire a jockey in Staff.</small>') : '';
+          const firstOk = hs.find(h => C.eligibility(S, h, r).ok);
+          const reg = C.regularRider(S, firstOk);
+          const defRider = reg && riders.includes(reg) ? reg : riders[0];
+          const enterUI = room && any ? (riders.length ? `<select id="sel_${r.id}" data-change="pickHorse" data-r="${r.id}">${opts}</select> <select id="rid_${r.id}">${riderOptions(r.id, null, defRider)}</select> <button class="btn tiny" data-act="enter" data-r="${r.id}">Enter</button>` : `<small class="muted">No free rider.${S.playerRest ? ' You are resting.' : ''} Hire a jockey in Staff.</small>`) : '';
           return `<tr class="${r.feature ? 'feature' : ''} ${entered ? 'entered' : ''}">
             <td><b>${esc(r.name)}</b>${r.crown ? ' <span class="chip gold">Triple Crown leg ' + r.crown + '</span>' : ''}${r.hurdles ? ' <span class="chip">Hurdles</span>' : ''}<br><small>${esc(r.track)} · ${r.fieldSize} runners${G.maxRating ? ' · max rating ' + G.maxRating : ''}${G.maiden ? ' · maidens only' : ''}${G.rep ? ' · rep ' + G.rep + '+' : ''}</small></td>
             <td>${G.name}</td><td>${r.dist}m<br><small>${r.surface}</small></td><td>${r.going}</td><td>${money(r.purse)}</td><td>${money(C.entryFee(S, r))}</td>
@@ -400,6 +403,12 @@ const UI = (() => {
         </div>
         <div class="hd-right">
           ${S.manager && S.auto.scope !== 'off' ? `<div class="row"><button class="btn tiny ${C.isManaged(S, h) ? 'on' : 'ghost'}" data-act="toggleManaged" data-id="${h.id}" ${S.auto.scope === 'all' ? 'disabled title="Manager handles all horses (Staff tab)"' : ''}>${C.isManaged(S, h) ? '■' : '□'} Manager handles this horse</button></div>` : ''}
+          <h3>Regular jockey</h3>
+          <div class="row"><select data-change="setRegular" data-h="${h.id}">
+            <option value="">None (any rider)</option>
+            ${['player', ...S.jockeys.map(j => j.id)].map(id => `<option value="${id}" ${h.jockey === id ? 'selected' : ''}>${esc(C.riderInfo(S, id).name)}${id === 'player' && S.playerRest ? ' · resting' : ''}</option>`).join('')}
+          </select></div>
+          <p class="muted"><small>Picked by default when you enter this horse, and always booked by the manager when free.</small></p>
           <h3>Weekly plan</h3>
           ${C.isManaged(S, h) && S.auto.training ? '<p class="muted">Your manager sets this horse\'s training each week. You can still override it for this week.</p>' : ''}
           ${racing ? '<p class="good">Entered in a race this week. Training resumes next week.</p>' : ''}
@@ -493,6 +502,10 @@ const UI = (() => {
     }).join('');
   }
 
+  function regularFor(id) {
+    const hs = S.horses.filter(h => C.regularRider(S, h) === id);
+    return hs.length ? `<br>Regular rider for: <b>${hs.map(h => esc(h.name)).join(', ')}</b>` : '';
+  }
   function tabStaff() {
     const opt = (k, v, label, desc) => `<button class="plan ${S.auto[k] === v ? 'on' : ''}" data-act="setAuto" data-k="${k}" data-v="${v}"><b>${label}</b>${desc ? `<small>${desc}</small>` : ''}</button>`;
     const pct = x => Math.round(x * 100);
@@ -500,9 +513,10 @@ const UI = (() => {
       <h2>Jockeys <small>${S.jockeys.length}/${D.JOCKEY_MAX} retained · each rides up to ${D.JOCKEY_RIDES_PER_WEEK} races a week · takes 8% of prize money</small></h2>
       <div class="hlist">
         <div class="hcard static"><div class="hinfo"><div class="hname">${esc(S.jockey.name)} (you)</div>
-          <div class="hmeta">Level ${S.jockey.level} · Rides live with your own skill${S.auto.simMine ? ` · <b>auto-ride is ON</b> (simulated at skill ${pct(Math.min(0.9, 0.45 + S.jockey.level * 0.02))})` : ''} · no limit on rides</div></div></div>
+          <div class="hmeta">Level ${S.jockey.level} · ${S.playerRest ? '<b>RESTING</b>: you take no rides; hired jockeys ride everything' : `Rides live with your own skill${S.auto.simMine ? ` · <b>auto-ride is ON</b> (simulated at skill ${pct(Math.min(0.9, 0.45 + S.jockey.level * 0.02))})` : ''} · no limit on rides`}${regularFor('player')}</div></div>
+          <button class="btn tiny ${S.playerRest ? 'on' : 'ghost'}" data-act="togglePlayerRest">${S.playerRest ? '■ Resting' : '□ Rest me'}</button></div>
         ${S.jockeys.map(j => `<div class="hcard static"><div class="hinfo"><div class="hname">${esc(j.name)}</div>
-          <div class="hmeta">Skill <b>${pct(j.skill)}</b> · Age ${j.age} · Wage ${money(j.wage)}/wk · ${j.wins}W from ${j.rides} rides · earned ${money(j.earnings)} · this week ${C.ridesThisWeek(S, j.id)}/${D.JOCKEY_RIDES_PER_WEEK}</div>
+          <div class="hmeta">Skill <b>${pct(j.skill)}</b> · Age ${j.age} · Wage ${money(j.wage)}/wk · ${j.wins}W from ${j.rides} rides · earned ${money(j.earnings)} · this week ${C.ridesThisWeek(S, j.id)}/${D.JOCKEY_RIDES_PER_WEEK}${regularFor(j.id)}</div>
           <div class="sb" style="max-width:300px"><div class="sf" style="width:${pct(j.skill)}%"></div></div></div>
           <button class="btn tiny danger" data-act="releaseJockey" data-id="${j.id}">Release</button></div>`).join('')}
       </div>
@@ -773,6 +787,18 @@ const UI = (() => {
     },
     scratch(el) { S.entries = S.entries.filter(e => e.horseId !== el.dataset.h); persist(); hub(); },
     setRider(el) { const err = C.setRider(S, el.dataset.h, el.value); if (err) toast(err, true); persist(); hub(); },
+    setRegular(el) { const err = C.setRegular(S, el.dataset.h, el.value); if (err) toast(err, true); else toast(el.value ? 'Regular jockey set' : 'Regular jockey cleared'); persist(); hub(); openHorse(el.dataset.h); },
+    pickHorse(el) {
+      const h = S.horses.find(x => x.id === el.value), reg = C.regularRider(S, h);
+      const rid = document.getElementById('rid_' + el.dataset.r);
+      if (rid && reg && C.availableRiders(S, el.dataset.r, h.id).includes(reg)) rid.value = reg;
+    },
+    togglePlayerRest() {
+      const r = C.setPlayerRest(S, !S.playerRest);
+      if (S.playerRest) { S.coach = D.coachLine('resting'); toast(`You are resting.${r.moved ? ` ${r.moved} ride(s) handed to jockeys.` : ''}${r.scratched ? ` ${r.scratched} entry(ies) scratched: no free jockey.` : ''}`); }
+      else toast('You are back in the saddle');
+      persist(); Sfx.click(); hub();
+    },
     toggleManaged(el) { const h = S.horses.find(x => x.id === el.dataset.id); h.managed = !h.managed; persist(); hub(); openHorse(h.id); },
     hireJockey(el) { const err = C.hireJockey(S, el.dataset.id); if (err) return toast(err, true); persist(); hub(); toast('Jockey signed'); },
     releaseJockey(el) { if (!confirm('Release this jockey? Their rides this week are cancelled.')) return; C.releaseJockey(S, el.dataset.id); persist(); hub(); },
