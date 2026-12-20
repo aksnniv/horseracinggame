@@ -52,6 +52,7 @@ const Sfx = (() => {
     thud() { tone(90, 0.2, 'sine', 0.25, -40); noise(0.15, 0.2, 300, 1, 'lowpass'); },
     jump() { tone(300, 0.15, 'triangle', 0.08, 300); },
     blip() { tone(520 + Math.random() * 120, 0.03, 'square', 0.025); },
+    tick() { tone(1760, 0.035, 'square', 0.05); },
     click() { tone(700, 0.04, 'square', 0.04); },
     fanfare() { [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, 0.22, 'square', 0.07), i * 140)); },
     sad() { [392, 370, 349, 330].forEach((f, i) => setTimeout(() => tone(f, 0.3, 'triangle', 0.08), i * 220)); },

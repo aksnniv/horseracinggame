@@ -87,6 +87,7 @@ const UI = (() => {
           <button class="btn big ${has ? 'alt' : ''}" data-act="newCareer">New Career</button>
           <button class="btn" data-act="quickRace">Quick Race</button>
           <button class="btn" data-act="howto">How to Play</button>
+          <button class="btn" data-act="cheatMenu">Cheats</button>
           <button class="btn ghost" data-act="mute">${Sfx.isMuted() ? 'Sound: OFF' : 'Sound: ON'}</button>
         </div>
         <div class="foot">All art is procedurally generated pixel models. Keyboard recommended.</div>
@@ -176,7 +177,7 @@ const UI = (() => {
             <div><small>Reputation</small><b>${S.rep.toFixed(1)}</b></div>
             <div><small>Jockey</small><b>${esc(S.jockey.name)} L${S.jockey.level}</b><div class="xp"><i style="width:${S.jockey.xp / (S.jockey.level * 100) * 100}%"></i></div></div>
           </div>
-          <div class="topbtns"><button class="btn tiny ghost" data-act="diffMenu">Difficulty: ${D.diff(S.difficulty).name}</button><button class="btn tiny ghost" data-act="howto">Help</button><button class="btn tiny ghost" data-act="mute">${Sfx.isMuted() ? 'Sound off' : 'Sound on'}</button><button class="btn tiny ghost" data-act="saveQuit">Save &amp; Quit</button></div>
+          <div class="topbtns"><button class="btn tiny ghost" data-act="cheatMenu">Cheats${D.anyCheat(D.cheats()) ? ' (ON)' : ''}</button><button class="btn tiny ghost" data-act="diffMenu">Difficulty: ${D.diff(S.difficulty).name}</button><button class="btn tiny ghost" data-act="howto">Help</button><button class="btn tiny ghost" data-act="mute">${Sfx.isMuted() ? 'Sound off' : 'Sound on'}</button><button class="btn tiny ghost" data-act="saveQuit">Save &amp; Quit</button></div>
         </header>
         <nav class="tabs">${tabs.map(([k, n]) => `<button class="tab ${tab === k ? 'on' : ''}" data-act="tab" data-t="${k}">${n}</button>`).join('')}</nav>
         <div class="hubbody">
@@ -354,6 +355,8 @@ const UI = (() => {
         <div><small>Strike rate</small><b>${T.starts ? Math.round(T.wins / T.starts * 100) : 0}%</b></div>
         <div><small>Group 1 wins</small><b>${T.g1}</b></div><div><small>Prize money</small><b>${money(T.earnings)}</b></div>
         <div><small>Perfect strides</small><b>${T.perfects}</b></div>
+        <div><small>Races with cheats</small><b>${S.cheatRaces || 0}</b></div>
+        <div><small>Career cheats used</small><b>${S.careerCheats || 0}</b></div>
       </div>
       ${S.seasons.length ? `<h3>Seasons</h3><table class="tbl"><tr><th>Year</th><th>Rank</th><th>Wins</th><th>Starts</th><th>Earnings</th><th>Champion</th></tr>${S.seasons.map(s => `<tr><td>${s.year}</td><td>${C.placeStr(s.rank)}</td><td>${s.wins}</td><td>${s.starts}</td><td>${money(s.earnings)}</td><td>${esc(s.champion)}</td></tr>`).join('')}</table>` : ''}
       <h3>Recent rides</h3>
@@ -455,8 +458,11 @@ const UI = (() => {
 
   function results(res, cfg, out, next, remaining = 0) {
     const me = res.order.find(r => r.isPlayer);
-    const cat = resultCategory(res, cfg);
+    const cheated = res.cheated && res.cheated.length;
+    let cat = resultCategory(res, cfg);
+    if (cheated) cat = me.place === 1 && !me.dq && !me.dnf ? 'cheated' : 'cheatedLose';
     const line = D.coachLine(cat);
+    if (cheated && S && out) S.cheatRaces = (S.cheatRaces || 0) + 1;
     if (me.place === 1 && !me.dq) Sfx.fanfare(); else Sfx.sad();
     const st = res.stats;
     const acc = st.perfects + st.goods + st.misses ? Math.round(st.perfects / (st.perfects + st.goods + st.misses) * 100) : 0;
@@ -464,6 +470,7 @@ const UI = (() => {
       <div class="page results">
         <h1>${me.dq ? 'Disqualified' : me.dnf ? 'Did Not Finish' : me.place === 1 ? 'Victory!' : 'Result: ' + C.placeStr(me.place)}</h1>
         <p class="center muted">${esc(cfg.name)} · ${cfg.gradeName} · ${cfg.dist}m ${cfg.surface} · ${cfg.going}</p>
+        ${cheated ? `<p class="center"><span class="chip cheat">CHEATS USED: ${res.cheated.map(k => esc(D.CHEATS[k].name)).join(', ')}</span></p>` : ''}
         <div class="grid2">
           <div class="card">
             <table class="tbl">
@@ -533,6 +540,25 @@ const UI = (() => {
     </div>`);
   }
 
+  // ------------------------------------------------------------ cheats
+  function renderCheats() {
+    const c = D.cheats();
+    const tog = (k, d) => `<button class="plan ${c[k] ? 'on' : ''}" data-act="toggleCheat" data-k="${k}"><b>${c[k] ? '■' : '□'} ${esc(d.name)}</b><small>${esc(d.desc)}</small></button>`;
+    const inCareer = S && !document.querySelector('.race-wrap');
+    const cc = [['money', '+$100,000'], ['rep', '+20 Reputation'], ['heal', 'Heal & refresh all horses'], ['maxStats', 'Max stats to potential'], ['potential', '+10 potential (all horses)'], ['jockey', 'Jockey +5 levels'], ['facilities', 'Max all facilities'], ['market', 'Refresh market']];
+    modal(`
+      <h2>Cheats</h2>
+      ${coachBox(D.coachLine('cheatMenu'), true)}
+      <h3>Race cheats <small class="muted">(toggle; they apply to every race, career or quick)</small></h3>
+      <div class="plans">${Object.entries(D.CHEATS).map(([k, d]) => tog(k, d)).join('')}</div>
+      <h3>Rhythm assists <small class="muted">(not cheats: the coach won't mention them)</small></h3>
+      <div class="plans">${Object.entries(D.ASSISTS).map(([k, d]) => tog(k, d)).join('')}</div>
+      ${inCareer ? `<h3>Career cheats <small class="muted">(one-shot)</small></h3>
+        <div class="patterns">${cc.map(([k, n]) => `<button class="btn tiny" data-act="careerCheat" data-k="${k}">${n}</button>`).join('')}</div>` : '<p class="muted">Career cheats (money, reputation, stats...) are available from the stable hub during a career.</p>'}
+      <p class="muted">Races ridden with cheats on are marked on the results screen.</p>
+      <div class="center"><button class="btn" data-act="closeModal">Done</button></div>`, 'wide');
+  }
+
   // ------------------------------------------------------------ quick race
   function quickRace() {
     const silks = { c1: '#d02030', c2: '#f0f0f0', pattern: 'stripes' };
@@ -554,7 +580,7 @@ const UI = (() => {
           ${coachBox({ text: 'A practice race. Nothing is at stake, so you have no excuse for being bad.', pose: 'clipboard', expr: 'scowl' }, true)}
         </div>
       </div>
-      <div class="center gap"><button class="btn ghost" data-act="title">Back</button><button class="btn big" data-act="qGo">Go to the Gate</button></div></div>`);
+      <div class="center gap"><button class="btn ghost" data-act="title">Back</button><button class="btn" data-act="cheatMenu">Cheats</button><button class="btn big" data-act="qGo">Go to the Gate</button></div></div>`);
   }
   function quickGo() {
     const t = QTYPES[quick.type], h = quick.horses[quick.pick];
@@ -649,6 +675,23 @@ const UI = (() => {
     qPick(el) { quick.pick = +el.dataset.i; renderQuick(); },
     qType(el) { quick.type = el.dataset.t; renderQuick(); },
     qGo: quickGo,
+    cheatMenu() { renderCheats(); },
+    toggleCheat(el) { const k = el.dataset.k; D.setCheat(k, !D.cheats()[k]); Sfx.click(); if (S && document.querySelector('.hub')) hub(); renderCheats(); },
+    careerCheat(el) {
+      if (!S) return;
+      const k = el.dataset.k;
+      if (k === 'money') { S.money += 100000; toast('+$100,000. Mysteriously.'); }
+      else if (k === 'rep') { S.rep = Math.min(100, S.rep + 20); toast('+20 reputation'); }
+      else if (k === 'heal') { for (const h of S.horses) { h.fatigue = 0; h.injury = 0; h.form = Math.max(h.form, 3); } toast('All horses fresh, healed and in form'); }
+      else if (k === 'maxStats') { for (const h of S.horses) { for (const st of C.STATS) h.stats[st] = h.pot[st]; h.peak = Math.max(h.peak, C.rating(h)); } toast('Every horse is at full potential'); }
+      else if (k === 'potential') { for (const h of S.horses) for (const st of C.STATS) h.pot[st] = Math.min(99, h.pot[st] + 10); toast('+10 potential for every horse'); }
+      else if (k === 'jockey') { S.jockey.level = Math.min(25, S.jockey.level + 5); toast('Jockey +5 levels'); }
+      else if (k === 'facilities') { for (const f in S.facilities) S.facilities[f] = 5; toast('All facilities maxed'); }
+      else if (k === 'market') { C.refreshMarket(S); toast('Market refreshed'); }
+      S.careerCheats = (S.careerCheats || 0) + 1;
+      S.coach = D.coachLine('cheatMenu');
+      persist(); Sfx.click(); hub(); renderCheats();
+    },
     qDiff(el) { quick.difficulty = el.dataset.d; localStorage.setItem('pixelDerby_qdiff', quick.difficulty); renderQuick(); },
     ncDiff(el) { grabNC(); nc.difficulty = el.dataset.d; renderNC(); },
     diffMenu() {

@@ -70,6 +70,30 @@ const Data = (() => {
   };
   const diff = k => DIFFICULTY[k] || DIFFICULTY.normal;
 
+  // ---- Cheats & assists (stored per browser, apply to every race) ----
+  const CHEATS = {
+    autoRhythm: { name: 'Auto-Rhythm', desc: 'Every stride is a Perfect. You just steer.' },
+    infStamina: { name: 'Bottomless Tank', desc: 'Your horse never runs out of stamina.' },
+    turbo: { name: 'Turbo Oats', desc: 'Your horse runs 8% faster.' },
+    ghost: { name: 'Ghost Horse', desc: 'Never boxed in; change lanes through other horses.' },
+    autoJump: { name: 'Auto-Jump', desc: 'Hurdles are jumped for you, perfectly.' },
+    whipAmnesty: { name: 'Bribed Stewards', desc: 'No whip fines or disqualifications.' },
+    silence: { name: 'Mute the Coach', desc: 'Attempt to stop Vera talking during races. Attempt.' },
+  };
+  const ASSISTS = {
+    beatTick: { name: 'Beat Tick', desc: 'A click on every beat, right in the middle of the green zone.', def: true },
+    timingHint: { name: 'Early/Late Hints', desc: 'Shows whether a non-perfect tap was early or late.', def: true },
+  };
+  const CHEAT_KEY = 'pixelDerby_cheats';
+  function cheats() {
+    let c = {};
+    try { c = JSON.parse(localStorage.getItem(CHEAT_KEY) || '{}'); } catch (e) { c = {}; }
+    for (const k in ASSISTS) if (c[k] === undefined) c[k] = ASSISTS[k].def;
+    return c;
+  }
+  function setCheat(k, v) { const c = cheats(); c[k] = v; localStorage.setItem(CHEAT_KEY, JSON.stringify(c)); return c; }
+  const anyCheat = c => Object.keys(CHEATS).some(k => c[k]);
+
   const WEEKS_PER_YEAR = 24;
   const FEATURES = [
     { week: 3, name: 'Frostline Stakes', grade: 'L', dist: 1400, surface: 'turf' },
@@ -316,6 +340,25 @@ const Data = (() => {
     sell: [
       "Sold. Lucky horse. It escaped.",
     ],
+    cheated: [
+      "You won. With CHEATS. I've never been prouder. That was sarcasm. I've never been less proud.",
+      "Congratulations on beating a field of honest horses with a cheat code. Truly a hero.",
+      "Was that a horse race or a software exploit? Don't answer.",
+      "I saw the turbo oats. EVERYONE saw the turbo oats.",
+    ],
+    cheatedLose: [
+      "You CHEATED and STILL lost. I'm almost impressed. Almost.",
+      "All those cheats and that's the result? Remarkable. Remarkably bad.",
+    ],
+    silenced: [
+      "Oh, you think a cheat can mute ME? Adorable. I'll be watching. Silently. Judgmentally.",
+      "Muted? Fine. Just imagine everything I'm not saying. It's worse.",
+    ],
+    cheatMenu: [
+      "Cheats. Of course. Why earn anything when you can just... not?",
+      "Go ahead. Cheat. I'll be writing it all down.",
+      "In my day we lost honestly.",
+    ],
     yearEnd: [
       "Another season over. I've aged a decade. You've learned nothing.",
       "Season review: there's room for improvement. The room is enormous. It's a stadium.",
@@ -329,7 +372,7 @@ const Data = (() => {
     bend: ['point', 'scowl'], hurdleGood: ['clipboard', 'eyeroll'], hurdleBad: ['facepalm', 'shout'], fall: ['facepalm', 'glare'],
     finalStretch: ['point', 'shout'], idle: ['clipboard', 'glare'], win: ['crossed', 'scowl'], bigWin: ['hips', 'eyeroll'],
     place: ['crossed', 'glare'], lose: ['facepalm', 'scowl'], last: ['facepalm', 'shout'], dq: ['point', 'shout'], dnf: ['facepalm', 'glare'],
-    hub: ['clipboard', 'glare'], hubBroke: ['hips', 'scowl'], hubWinning: ['crossed', 'eyeroll'], train: ['clipboard', 'scowl'],
+    hub: ['clipboard', 'glare'], cheated: ['facepalm', 'glare'], cheatedLose: ['facepalm', 'shout'], silenced: ['crossed', 'smirk'], cheatMenu: ['clipboard', 'eyeroll'], hubBroke: ['hips', 'scowl'], hubWinning: ['crossed', 'eyeroll'], train: ['clipboard', 'scowl'],
     buy: ['crossed', 'eyeroll'], sell: ['hips', 'smirk'], yearEnd: ['clipboard', 'glare'],
   };
   const lastLine = {};
@@ -343,7 +386,7 @@ const Data = (() => {
   }
 
   return {
-    DIFFICULTY, diff, rand, randi, pick, clamp, uid, horseName, personName, RIVAL_STABLES, SILK_COLORS, PATTERNS, TRAITS, TRAIT_KEYS,
+    CHEATS, ASSISTS, cheats, setCheat, anyCheat, DIFFICULTY, diff, rand, randi, pick, clamp, uid, horseName, personName, RIVAL_STABLES, SILK_COLORS, PATTERNS, TRAITS, TRAIT_KEYS,
     GRADES, GRADE_ORDER, GRADE_SKILL, WEEKS_PER_YEAR, FEATURES, TRACKS, DISTANCES, GOINGS, PURSE_SPLIT, TRAINING,
     FACILITIES, FAC_COST, STUDS, COACH_NAME, coachLine,
   };

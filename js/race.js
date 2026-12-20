@@ -46,7 +46,7 @@ const RaceEngine = (() => {
       // difficulty assists apply to the player only
       const dif = Data.diff(race.cfg.difficulty);
       this.dif = this.isPlayer ? dif : Data.diff('normal');
-      if (this.isPlayer) { top *= dif.speed; this.drainMul *= dif.drain; }
+      if (this.isPlayer) { top *= dif.speed; this.drainMul *= dif.drain; if (race.cheats.turbo) top *= 1.08; }
       this.top = top;
       this.accelRate = 1.6 + s.accel * 0.028;
       this.staEff = 0.65 + s.stamina * 0.0075;
@@ -72,7 +72,7 @@ const RaceEngine = (() => {
 
   function setupRace(cfg) {
     const race = {
-      cfg, dist: cfg.dist, surface: cfg.surface, going: cfg.going, goingIdx: goingIndex(cfg.going), hurdles: cfg.hurdles,
+      cfg, cheats: Data.cheats(), dist: cfg.dist, surface: cfg.surface, going: cfg.going, goingIdx: goingIndex(cfg.going), hurdles: cfg.hurdles,
       t: 0, phase: 'intro', phaseT: 0, openAt: rand(1.6, 3.0), gateOpen: false,
       runners: [], player: null, camX: 0, particles: [], flags: [], finishOrder: [],
       stats: { perfects: 0, goods: 0, misses: 0, whips: 0, bestStreak: 0, streak: 0, falseStart: false, reaction: 0 },
@@ -100,6 +100,11 @@ const RaceEngine = (() => {
   //  Coach popup
   // ======================================================================
   function coachSay(race, cat, force = false) {
+    if (race.cheats.silence) {
+      // She cannot be fully silenced. She gets exactly one line per race about it.
+      if (race.said.silenced || race.phase === 'intro') return;
+      race.said.silenced = 1; cat = 'silenced'; force = true;
+    }
     if (!force && race.coachCD > 0) return;
     if (race.popup && race.popup.t < 1.2 && !force) return;
     const l = Data.coachLine(cat);
@@ -111,7 +116,7 @@ const RaceEngine = (() => {
   // ======================================================================
   //  Simulation
   // ======================================================================
-  function playerInput(race, k) {
+  function playerInput(race, k, auto = false) {
     const p = race.player;
     if (k === 'space') {
       if (race.phase === 'intro') { race.phase = 'gate'; race.phaseT = 0; return; }
@@ -130,6 +135,7 @@ const RaceEngine = (() => {
       if (!p.started) return;
       if (race.phase !== 'run' || p.finished || p.fallen) return;
       // rhythm tap
+      if (race.cheats.autoRhythm && !auto) return;
       const sIdx = Math.floor(race.t / STRIDE_T);
       const ph = (race.t / STRIDE_T) % 1;
       const err = Math.abs(ph - 0.5);
@@ -139,6 +145,7 @@ const RaceEngine = (() => {
       else if (err <= p.window) res = 'perfect';
       else if (err <= p.window * 2.2) res = 'good';
       else res = 'miss';
+      race.rhythm.hint = race.rhythm.lastStride === sIdx ? 'DOUBLE TAP' : res === 'perfect' ? '' : ph < 0.5 ? 'EARLY' : 'LATE';
       race.rhythm.lastStride = sIdx;
       const gainM = p.has('freeSpirit') ? 1.3 : 1;
       if (res === 'perfect') {
@@ -179,12 +186,13 @@ const RaceEngine = (() => {
     if (r.isPlayer) {
       race.stats.whips = r.whipCount;
       Sfx.whip();
-      if (r.whipCount === WHIP_LIMIT - 1 || r.whipCount === WHIP_LIMIT + 1) coachSay(race, 'whipOver', true);
+      if (!race.cheats.whipAmnesty && (r.whipCount === WHIP_LIMIT - 1 || r.whipCount === WHIP_LIMIT + 1)) coachSay(race, 'whipOver', true);
       else if (r.whipCount === 3) coachSay(race, 'whip');
     }
   }
 
   function laneFree(race, r, lane) {
+    if (r.isPlayer && race.cheats.ghost) return true;
     for (const o of race.runners) {
       if (o === r || o.fallen) continue;
       if (Math.abs(o.lane - lane) < 0.75 && Math.abs(o.x - r.x) < HLEN * 1.1) return false;
@@ -278,6 +286,15 @@ const RaceEngine = (() => {
       const lead = Math.max(...race.runners.map(r => r.x));
       Sfx.crowd(0.35 + clamp(lead / race.dist, 0, 1) * 0.9);
     }
+    // beat tick at the centre of the green zone, and the auto-rhythm cheat
+    if (race.phase === 'run' && p.started && !p.finished && !p.fallen) {
+      const beat = Math.floor(race.t / STRIDE_T + 0.5);
+      if (beat !== race.lastTick) {
+        race.lastTick = beat;
+        if (race.cheats.beatTick) Sfx.tick();
+        if (race.cheats.autoRhythm) playerInput(race, 'space', true);
+      }
+    }
     // player hoofbeats (4 beats per stride)
     if (race.phase === 'run' && p.v > 2) {
       const b = Math.floor(race.t / (STRIDE_T / 4));
@@ -322,7 +339,8 @@ const RaceEngine = (() => {
         if (o === r || o.fallen) continue;
         if (Math.abs(o.lane - r.lane) < 0.7) { const g = o.x - r.x; if (g > 0 && g < gap) { gap = g; ahead = o; } }
       }
-      if (ahead && gap < HLEN + 0.5) {
+      if (r.isPlayer && race.cheats.ghost) { if (ahead && gap < HLEN + 6) r.drafting = true; }
+      else if (ahead && gap < HLEN + 0.5) {
         if (r.v > ahead.v) { r.v = ahead.v - 0.05; r.blocked = true; }
         if (gap < HLEN) r.x = ahead.x - HLEN;
       } else if (ahead && gap < HLEN + 6) r.drafting = true;
@@ -332,7 +350,7 @@ const RaceEngine = (() => {
       let drain = r.drainPerM(r.pace, r.whip * r.whipPow) * dx;
       if (r.drafting) drain *= 0.8;
       if (r === leader && r.has('frontRunner')) drain *= 0.88;
-      r.stamina = Math.max(0, r.stamina - drain);
+      r.stamina = r.isPlayer && race.cheats.infStamina ? 100 : Math.max(0, r.stamina - drain);
       if (r.blocked && r.has('ironLungs')) r.stamina = Math.min(100, r.stamina + 0.6 * dt);
       r.whip = Math.max(0, r.whip - dt / 1.8);
       r.x += dx;
@@ -346,6 +364,7 @@ const RaceEngine = (() => {
       if (r.jumpT >= 0) { r.jumpT += dt; if (r.jumpT > JUMP_T) r.jumpT = -1; }
       if (race.hurdles && r.nextHurdle < race.hurdleXs.length) {
         const hx = race.hurdleXs[r.nextHurdle];
+        if (r.isPlayer && race.cheats.autoJump && r.jumpT < 0 && hx - r.x <= r.v * 0.33 && hx - r.x > 0) r.jumpT = 0;
         if (!r.isPlayer && r.jumpT < 0) {
           const err = (1 - r.horse.stats.jumping / 110) * 0.22 * (r.has('natJumper') ? 0.5 : 1);
           const lead = r.v * (0.32 + rand(-err, err));
@@ -417,7 +436,7 @@ const RaceEngine = (() => {
       return a.finishTime - b.finishTime;
     });
     const p = race.player;
-    const dq = p.whipCount >= WHIP_DQ;
+    const dq = p.whipCount >= WHIP_DQ && !race.cheats.whipAmnesty;
     let final = order.slice();
     if (dq) { final = final.filter(r => r !== p); final.push(p); }
     const win = final[0];
@@ -428,7 +447,8 @@ const RaceEngine = (() => {
         margin: i === 0 ? '' : r.fallen ? 'Fell' : marginText((r.finishTime - final[i - 1].finishTime) * 16),
         behind: i === 0 || r.fallen ? 0 : (r.finishTime - win.finishTime),
       })),
-      stats: { ...race.stats, whips: p.whipCount },
+      stats: { ...race.stats, whips: race.cheats.whipAmnesty ? Math.min(p.whipCount, WHIP_LIMIT) : p.whipCount },
+      cheated: Object.keys(Data.CHEATS).filter(k => race.cheats[k]),
     };
     stop();
     if (onDone) onDone(res);
@@ -817,6 +837,10 @@ const RaceEngine = (() => {
       const c = { perfect: '#7f7', good: '#8cf', miss: '#f66' }[race.rhythm.result];
       const lbl = race.rhythm.result === 'perfect' ? `PERFECT${race.stats.streak > 2 ? ' x' + race.stats.streak : ''}` : race.rhythm.result.toUpperCase();
       txt(lbl, rx + rw / 2, ry - 8 - race.rhythm.resultT * 20, 14, c, 'center');
+      if (race.cheats.timingHint && race.rhythm.hint) {
+        const hx = race.rhythm.hint === 'EARLY' ? rx + 40 : race.rhythm.hint === 'LATE' ? rx + rw - 40 : rx + rw / 2;
+        txt(race.rhythm.hint === 'EARLY' ? '◀ EARLY' : race.rhythm.hint === 'LATE' ? 'LATE ▶' : race.rhythm.hint, hx, ry + rh + 2 + 14, 12, '#fc6', 'center');
+      }
     }
     txt(`streak ${race.stats.streak}  best ${race.stats.bestStreak}`, rx, by + 82, 11, '#9a92b8', 'left', false);
     // stamina & momentum
@@ -840,6 +864,7 @@ const RaceEngine = (() => {
     if (race.hurdles) txt('LANE [↑/↓]', px0 + 110, by + 86, 11, '#9a92b8', 'left', false);
     // status chips
     const chips = [];
+    if (Data.anyCheat(race.cheats)) chips.push(['CHEATS ON', '#e6f']);
     if (p.blocked) chips.push(['BOXED IN', '#f66']);
     if (p.drafting) chips.push(['DRAFTING', '#8cf']);
     if (inBend(race, p.x)) chips.push(['BEND: hug rail', '#fc6']);

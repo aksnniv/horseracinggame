@@ -28,6 +28,16 @@ Choose a difficulty when you start a career or a Quick Race. To change it mid-ca
 
 Casual and Easy also use a little less stamina and give your horse a small speed boost.
 
+## Cheats & assists
+
+Open **Cheats** from the title screen, the stable hub or Quick Race.
+
+- **Race cheats** (toggles that apply to every race): Auto-Rhythm, Bottomless Tank (infinite stamina), Turbo Oats (+8% speed), Ghost Horse (no traffic), Auto-Jump, Bribed Stewards (no whip penalties), Mute the Coach (she gets one line about it).
+- **Career cheats** (one-shot, from the hub): +$100,000, +20 reputation, heal and refresh all horses, max stats to potential, +10 potential, jockey +5 levels, max all facilities, refresh the market.
+- **Rhythm assists** (on by default, not counted as cheating): a **beat tick** sound right on the centre of the green zone, and **EARLY / LATE** hints after each non-perfect tap.
+
+Races ridden with cheats on are marked on the results screen, and the coach notices.
+
 ## Controls (race)
 
 | Key | Action |
