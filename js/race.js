@@ -43,12 +43,16 @@ const RaceEngine = (() => {
       top *= 1 - (h.fatigue || 0) / 100 * 0.05;
       top *= 1 + (h.form || 0) * 0.003;
       this.drainMul *= 1 + gi * 0.035;
+      // difficulty assists apply to the player only
+      const dif = Data.diff(race.cfg.difficulty);
+      this.dif = this.isPlayer ? dif : Data.diff('normal');
+      if (this.isPlayer) { top *= dif.speed; this.drainMul *= dif.drain; }
       this.top = top;
       this.accelRate = 1.6 + s.accel * 0.028;
       this.staEff = 0.65 + s.stamina * 0.0075;
       this.laneRate = 1.6 + s.agility * 0.025;
       const lvl = cfg.jockeyLevel || 1;
-      this.window = (0.055 + s.temperament * 0.0006 + lvl * 0.0025) * (this.has('freeSpirit') ? 0.8 : 1);
+      this.window = Math.min(0.24, (0.055 + s.temperament * 0.0006 + lvl * 0.0025) * (this.has('freeSpirit') ? 0.8 : 1) * this.dif.window);
       this.whipPow = 0.045 * (this.has('whipShy') ? 0.5 : 1) * (1 + lvl * 0.01);
       this.sprite = Sprites.horse({ coat: h.coat, socks: h.socks, blaze: h.blaze, silks: cfg.silks });
       this.style = h.style || 'stalk';
@@ -146,7 +150,7 @@ const RaceEngine = (() => {
       } else if (res === 'good') {
         st.goods++; st.streak = 0; p.momentum = Math.min(100, p.momentum + 3 * gainM); Sfx.good();
       } else {
-        st.misses++; st.streak = 0; p.momentum = Math.max(0, p.momentum - 12); Sfx.miss();
+        st.misses++; st.streak = 0; p.momentum = Math.max(0, p.momentum - 12 * p.dif.miss); Sfx.miss();
         if (Math.random() < 0.3) coachSay(race, 'miss');
       }
       race.rhythm.result = res; race.rhythm.resultT = 0;
@@ -251,7 +255,7 @@ const RaceEngine = (() => {
     }
 
     // momentum decay for player
-    if (!p.finished) p.momentum = Math.max(0, p.momentum - 4 * dt);
+    if (!p.finished) p.momentum = Math.max(0, p.momentum - 4 * p.dif.decay * dt);
 
     // coach triggers
     if (race.phase === 'run' && !p.finished && !p.fallen) {
@@ -763,7 +767,7 @@ const RaceEngine = (() => {
     panel(8, 8, 944, 58);
     const G = race.cfg;
     txt(`${G.name}`, 22, 32, 16, '#ffe9a8');
-    txt(`${G.gradeName} · ${G.dist}m ${G.surface} · ${G.going}${G.hurdles ? ' · HURDLES' : ''}`, 22, 54, 12, '#cfc6e8', 'left', false);
+    txt(`${G.gradeName} · ${G.dist}m ${G.surface} · ${G.going}${G.hurdles ? ' · HURDLES' : ''} · ${Data.diff(G.difficulty).name}`, 22, 54, 12, '#cfc6e8', 'left', false);
     // minimap
     const mx = 400, mw = 380, my = 30;
     ctx.fillStyle = '#000'; ctx.fillRect(mx - 2, my - 2, mw + 4, 10);

@@ -61,6 +61,9 @@ const UI = (() => {
     const f = Math.round(h.fatigue);
     return `<span class="chip ${f > 70 ? 'bad' : f > 40 ? 'warn' : 'good'}">Fatigue ${f}</span>`;
   }
+  function diffPicker(cur, act) {
+    return `<div class="diffs">${Object.entries(D.DIFFICULTY).map(([k, d]) => `<button class="diff ${cur === k ? 'on' : ''}" data-act="${act}" data-d="${k}"><b>${d.name}</b><small>${d.desc}</small></button>`).join('')}</div>`;
+  }
   function distLabel(d) { return d <= 1400 ? 'Sprinter' : d <= 1800 ? 'Miler' : d <= 2400 ? 'Middle dist.' : 'Stayer'; }
   function coachBox(line, small = false) {
     return `<div class="coachbox ${small ? 'small' : ''}"><img class="px" src="${coachImg(line.pose, line.expr, small ? 2 : 3)}" alt="Coach"><div class="bubble"><b>${esc(D.COACH_NAME)}</b><p>${esc(line.text)}</p></div></div>`;
@@ -110,7 +113,7 @@ const UI = (() => {
   // ============================================================ NEW CAREER
   let nc = null;
   function newCareer() {
-    nc = { stableName: 'Hayward Stables', jockeyName: D.personName(), silks: { c1: '#1a50c0', c2: '#f0d020', pattern: 'hoops' }, starters: C.starterChoices(), pick: 0 };
+    nc = { stableName: 'Hayward Stables', jockeyName: D.personName(), silks: { c1: '#1a50c0', c2: '#f0d020', pattern: 'hoops' }, starters: C.starterChoices(), pick: 0, difficulty: 'normal' };
     renderNC();
   }
   function renderNC() {
@@ -140,6 +143,8 @@ const UI = (() => {
                 </div>`).join('')}
             </div>
             <div class="center"><button class="btn" data-act="ncReroll">Reroll horses</button></div>
+            <div class="lbl">Difficulty (you can change it later)</div>
+            ${diffPicker(nc.difficulty, 'ncDiff')}
           </div>
         </div>
         <div class="center gap">
@@ -171,7 +176,7 @@ const UI = (() => {
             <div><small>Reputation</small><b>${S.rep.toFixed(1)}</b></div>
             <div><small>Jockey</small><b>${esc(S.jockey.name)} L${S.jockey.level}</b><div class="xp"><i style="width:${S.jockey.xp / (S.jockey.level * 100) * 100}%"></i></div></div>
           </div>
-          <div class="topbtns"><button class="btn tiny ghost" data-act="howto">Help</button><button class="btn tiny ghost" data-act="mute">${Sfx.isMuted() ? 'Sound off' : 'Sound on'}</button><button class="btn tiny ghost" data-act="saveQuit">Save &amp; Quit</button></div>
+          <div class="topbtns"><button class="btn tiny ghost" data-act="diffMenu">Difficulty: ${D.diff(S.difficulty).name}</button><button class="btn tiny ghost" data-act="howto">Help</button><button class="btn tiny ghost" data-act="mute">${Sfx.isMuted() ? 'Sound off' : 'Sound on'}</button><button class="btn tiny ghost" data-act="saveQuit">Save &amp; Quit</button></div>
         </header>
         <nav class="tabs">${tabs.map(([k, n]) => `<button class="tab ${tab === k ? 'on' : ''}" data-act="tab" data-t="${k}">${n}</button>`).join('')}</nav>
         <div class="hubbody">
@@ -531,7 +536,7 @@ const UI = (() => {
   // ------------------------------------------------------------ quick race
   function quickRace() {
     const silks = { c1: '#d02030', c2: '#f0f0f0', pattern: 'stripes' };
-    quick = { silks, horses: [60, 62, 61].map((q, i) => C.makeHorse(q, { profile: ['sprinter', 'middle', 'stayer'][i], age: 4, potGap: 0 })), pick: 0, type: 'mile' };
+    quick = { silks, horses: [60, 62, 61].map((q, i) => C.makeHorse(q, { profile: ['sprinter', 'middle', 'stayer'][i], age: 4, potGap: 0 })), pick: 0, type: 'mile', difficulty: (S && S.difficulty) || localStorage.getItem('pixelDerby_qdiff') || 'normal' };
     renderQuick();
   }
   const QTYPES = { sprint: { n: 'Sprint · 1200m dirt', dist: 1200, surface: 'dirt' }, mile: { n: 'Mile · 1600m turf', dist: 1600, surface: 'turf' }, derby: { n: 'Derby · 2400m turf', dist: 2400, surface: 'turf' }, hurdle: { n: 'Hurdle · 2400m', dist: 2400, surface: 'turf', hurdles: true } };
@@ -544,6 +549,8 @@ const UI = (() => {
         </div>
         <div class="card"><div class="lbl">Race type</div>
           <div class="patterns">${Object.entries(QTYPES).map(([k, t]) => `<button class="btn ${quick.type === k ? 'on' : ''}" data-act="qType" data-t="${k}">${t.n}</button>`).join('')}</div>
+          <div class="lbl">Difficulty</div>
+          ${diffPicker(quick.difficulty, 'qDiff')}
           ${coachBox({ text: 'A practice race. Nothing is at stake, so you have no excuse for being bad.', pose: 'clipboard', expr: 'scowl' }, true)}
         </div>
       </div>
@@ -555,12 +562,13 @@ const UI = (() => {
     const runners = [];
     for (let i = 0; i < 7; i++) {
       const st = D.RIVAL_STABLES[i];
-      const ai = C.makeHorse(Data.rand(56, 64), { age: 4, potGap: 0 });
+      const dq = D.diff(quick.difficulty);
+      const ai = C.makeHorse(Data.rand(56, 64) + dq.field, { age: 4, potGap: 0 });
       if (t.hurdles) ai.stats.jumping = Math.max(ai.stats.jumping, 55);
-      runners.push({ horse: ai, silks: st.silks, jockeySkill: Data.rand(0.45, 0.7), stableName: st.name });
+      runners.push({ horse: ai, silks: st.silks, jockeySkill: Data.rand(0.45, 0.7) * dq.aiSkill, stableName: st.name });
     }
     runners.splice(Data.randi(0, 7), 0, { horse: h, silks: quick.silks, isPlayer: true, jockeyLevel: 3, stableName: 'You' });
-    const cfg = { name: 'Practice ' + t.n.split(' ·')[0], grade: 'C1', gradeName: 'Exhibition', dist: t.dist, surface: t.surface, going: 'Good', hurdles: !!t.hurdles, purse: 0, track: 'Practice Oval', runners };
+    const cfg = { name: 'Practice ' + t.n.split(' ·')[0], grade: 'C1', gradeName: 'Exhibition', dist: t.dist, surface: t.surface, going: 'Good', hurdles: !!t.hurdles, purse: 0, track: 'Practice Oval', runners, difficulty: quick.difficulty };
     startRace(cfg, res => results(res, cfg, null, () => renderQuick()));
   }
 
@@ -578,7 +586,7 @@ const UI = (() => {
     ncStart() {
       grabNC();
       if (C.hasSave() && !confirm('Starting a new career will overwrite your existing save. Continue?')) return;
-      S = C.newCareer({ stableName: nc.stableName, jockeyName: nc.jockeyName, silks: { ...nc.silks }, starter: nc.starters[nc.pick] });
+      S = C.newCareer({ stableName: nc.stableName, jockeyName: nc.jockeyName, silks: { ...nc.silks }, starter: nc.starters[nc.pick], difficulty: nc.difficulty });
       tab = 'stable'; persist(); hub();
       setTimeout(() => modal(`
         ${coachBox({ text: `Welcome to ${S.stable.name}. I'm your coach. I've already filed a complaint about you. Train your horse, enter a maiden race, and please, PLEASE read the riding instructions.`, pose: 'crossed', expr: 'glare' })}
@@ -641,6 +649,19 @@ const UI = (() => {
     qPick(el) { quick.pick = +el.dataset.i; renderQuick(); },
     qType(el) { quick.type = el.dataset.t; renderQuick(); },
     qGo: quickGo,
+    qDiff(el) { quick.difficulty = el.dataset.d; localStorage.setItem('pixelDerby_qdiff', quick.difficulty); renderQuick(); },
+    ncDiff(el) { grabNC(); nc.difficulty = el.dataset.d; renderNC(); },
+    diffMenu() {
+      modal(`<h2>Difficulty</h2>
+        <p class="muted">Changes apply from your next race. Starting money is not changed.</p>
+        ${diffPicker(S.difficulty || 'normal', 'setDiff')}
+        <div class="center"><button class="btn" data-act="closeModal">Close</button></div>`);
+    },
+    setDiff(el) {
+      S.difficulty = el.dataset.d; persist();
+      S.coach = { text: el.dataset.d === 'casual' || el.dataset.d === 'easy' ? 'Lowering the difficulty? Bold move. Cowardly, but bold.' : el.dataset.d === 'hard' ? "Hard mode? Adorable. I'll be taking notes on your suffering." : 'Normal. How fitting.', pose: 'crossed', expr: 'eyeroll' };
+      closeModal(); hub(); toast('Difficulty: ' + D.diff(S.difficulty).name);
+    },
   };
 
   function init() {

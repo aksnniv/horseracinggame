@@ -61,6 +61,15 @@ const Data = (() => {
   // AI jockey skill by grade (0..1)
   const GRADE_SKILL = { MDN: 0.35, C4: 0.4, C3: 0.47, C2: 0.54, C1: 0.6, L: 0.65, G3: 0.7, G2: 0.75, G1: 0.82, CROWN: 0.88 };
 
+  // Difficulty: scales rivals, your rhythm window, momentum fade, stamina use and starting money.
+  const DIFFICULTY = {
+    casual: { name: 'Casual', desc: 'Weaker rivals, huge rhythm window, slow momentum fade. Just enjoy the ride.', aiSkill: 0.6, field: -8, window: 1.8, decay: 0.45, miss: 0.4, drain: 0.88, speed: 1.02, money: 70000 },
+    easy: { name: 'Easy', desc: 'Softer fields and a forgiving rhythm window.', aiSkill: 0.8, field: -4, window: 1.4, decay: 0.7, miss: 0.65, drain: 0.94, speed: 1.01, money: 55000 },
+    normal: { name: 'Normal', desc: 'The intended challenge.', aiSkill: 1, field: 0, window: 1, decay: 1, miss: 1, drain: 1, speed: 1, money: 40000 },
+    hard: { name: 'Hard', desc: 'Stronger fields, sharp jockeys, tight timing, less money.', aiSkill: 1.15, field: 4, window: 0.8, decay: 1.25, miss: 1.3, drain: 1.04, speed: 1, money: 30000 },
+  };
+  const diff = k => DIFFICULTY[k] || DIFFICULTY.normal;
+
   const WEEKS_PER_YEAR = 24;
   const FEATURES = [
     { week: 3, name: 'Frostline Stakes', grade: 'L', dist: 1400, surface: 'turf' },
@@ -334,7 +343,7 @@ const Data = (() => {
   }
 
   return {
-    rand, randi, pick, clamp, uid, horseName, personName, RIVAL_STABLES, SILK_COLORS, PATTERNS, TRAITS, TRAIT_KEYS,
+    DIFFICULTY, diff, rand, randi, pick, clamp, uid, horseName, personName, RIVAL_STABLES, SILK_COLORS, PATTERNS, TRAITS, TRAIT_KEYS,
     GRADES, GRADE_ORDER, GRADE_SKILL, WEEKS_PER_YEAR, FEATURES, TRACKS, DISTANCES, GOINGS, PURSE_SPLIT, TRAINING,
     FACILITIES, FAC_COST, STUDS, COACH_NAME, coachLine,
   };

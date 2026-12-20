@@ -112,7 +112,7 @@ const Career = (() => {
   function newCareer(o) {
     const s = {
       v: 1, stable: { name: o.stableName, silks: o.silks }, jockey: { name: o.jockeyName, level: 1, xp: 0 },
-      money: 40000, rep: 0, year: 1, week: 1,
+      money: D.diff(o.difficulty).money, difficulty: o.difficulty || 'normal', rep: 0, year: 1, week: 1,
       horses: [], breeders: [], foals: [],
       facilities: { training: 1, vet: 1, stables: 1, scouting: 1, breeding: 1 },
       market: [], entries: [], calendar: generateCalendar(1),
@@ -285,7 +285,8 @@ const Career = (() => {
 
   function buildField(s, race, exclude = new Set()) {
     const G = D.GRADES[race.grade];
-    const [lo, hi] = G.band;
+    const sh = D.diff(s.difficulty).field;
+    const lo = G.band[0] + sh, hi = G.band[1] + sh;
     let cands = s.ai.horses.filter(h => !exclude.has(h.id) && h.injury <= 0 && h.age >= 2 && !h.ranWeek);
     if (G.maiden) cands = cands.filter(h => h.record.wins === 0 || rating(h) < lo + 8);
     cands = cands.map(h => ({ h, r: rating(h, race.hurdles) })).filter(c => c.r >= lo - 6 && c.r <= hi + 3);
@@ -304,7 +305,7 @@ const Career = (() => {
 
   function aiRunnerCfg(s, h, race) {
     const st = stableById(s, h.stableId) || { name: 'Independent', silks: { c1: '#888', c2: '#fff', pattern: 'solid' }, skill: 0.5 };
-    const skill = clamp(D.GRADE_SKILL[race.grade] * 0.6 + st.skill * 0.4 + rand(-0.08, 0.08), 0.15, 0.97);
+    const skill = clamp((D.GRADE_SKILL[race.grade] * 0.6 + st.skill * 0.4 + rand(-0.08, 0.08)) * D.diff(s.difficulty).aiSkill, 0.1, 0.97);
     return { horse: h, silks: st.silks, jockeySkill: skill, stableName: st.name, isPlayer: false };
   }
 
@@ -316,7 +317,7 @@ const Career = (() => {
     runners.splice(lanePlayer, 0, { horse, silks: s.stable.silks, jockeySkill: 0, stableName: s.stable.name, isPlayer: true, jockeyLevel: s.jockey.level });
     return {
       name: race.name, grade: race.grade, gradeName: D.GRADES[race.grade].name, dist: race.dist, surface: race.surface,
-      going: race.going, hurdles: race.hurdles, purse: race.purse, track: race.track, feature: race.feature, runners,
+      going: race.going, hurdles: race.hurdles, purse: race.purse, track: race.track, feature: race.feature, runners, difficulty: s.difficulty || 'normal',
     };
   }
 

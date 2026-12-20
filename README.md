@@ -15,6 +15,19 @@ python3 -m http.server 8000
 
 Then visit http://localhost:8000. Progress autosaves to `localStorage`.
 
+## Difficulty
+
+Choose a difficulty when you start a career or a Quick Race. To change it mid-career, use the **Difficulty** button in the stable hub; the change applies from your next race.
+
+| Level | Rivals | Rhythm window | Momentum fade | Starting money |
+| --- | --- | --- | --- | --- |
+| Casual | Much weaker fields and jockeys | Very wide | Very slow | $70,000 |
+| Easy | Softer fields and jockeys | Wide | Slow | $55,000 |
+| Normal | Standard | Standard | Standard | $40,000 |
+| Hard | Stronger fields, sharper jockeys | Tight | Fast | $30,000 |
+
+Casual and Easy also use a little less stamina and give your horse a small speed boost.
+
 ## Controls (race)
 
 | Key | Action |
