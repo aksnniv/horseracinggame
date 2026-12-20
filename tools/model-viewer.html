@@ -1,0 +1,12 @@
+<!DOCTYPE html><html><head><title>Pixel Derby - model viewer</title></head><body style="background:#556;margin:0">
+<canvas id="c" width="1200" height="760"></canvas>
+<script src="../js/sprites.js"></script>
+<script>
+const c=document.getElementById('c'),x=c.getContext('2d');x.imageSmoothingEnabled=false;
+const silks=[{c1:'#d02030',c2:'#f0f0f0',pattern:'stripes'},{c1:'#1a50c0',c2:'#f0d020',pattern:'hoops'},{c1:'#208040',c2:'#ffffff',pattern:'sash'},{c1:'#802090',c2:'#f0a020',pattern:'diamond'}];
+Sprites.COAT_KEYS.slice(0,4).forEach((k,r)=>{const h=Sprites.horse({coat:k,socks:r%2,blaze:r%2==0,silks:silks[r]});
+ h.frames.forEach((f,i)=>x.drawImage(f,10+i*120,10+r*95,112,84));});
+Sprites.COACH_POSES.forEach((p,i)=>{x.drawImage(Sprites.coach(p,Sprites.COACH_EXPR[i]),10+i*160,400,156,276);});
+x.drawImage(Sprites.trophy('crown'),850,400,60,72);x.drawImage(Sprites.hurdle(),950,400,42,66);
+x.drawImage(Sprites.horse({coat:'grey',silks:silks[0]}).jump[1],1000,500,112,84);
+</script></body></html>
