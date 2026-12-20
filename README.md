@@ -38,6 +38,22 @@ Open **Cheats** from the title screen, the stable hub or Quick Race.
 
 Races ridden with cheats on are marked on the results screen, and the coach notices.
 
+## Staff & automation
+
+Open the **Staff & Automation** tab.
+
+- **Jockeys.** You can keep up to 4 hired jockeys. Each one rides up to 2 races a week and takes 8% of the prize money. They also cost a weekly wage and a signing fee. Their skill grows as they ride. Races ridden by a hired jockey are simulated. Races you ride yourself are played live.
+- **Two per race.** Up to two of your horses can run in the same race. Each needs a different rider. Your stablemate shows on track with a cyan marker.
+- **Schedule manager.** There are three tiers: Junior Scheduler, Racing Secretary and Elite Racing Manager. Better managers choose better races and handle rest and training better. At the start of each week the manager lines up entries (and training, if you allow it).
+- **Automation settings.** These cover everything from full manual control to full automation:
+  - which horses the manager handles: none, the horses you tick, or all of them;
+  - whether the manager sets training;
+  - whether two of your horses may run in the same race;
+  - who the manager books to ride: you on the best race, you whenever you're free, or hired jockeys only;
+  - whether your own rides are played live or auto-ridden at your jockey level.
+
+  Entries you make yourself are never overridden.
+
 ## Controls (race)
 
 | Key | Action |

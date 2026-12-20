@@ -94,6 +94,17 @@ const Data = (() => {
   function setCheat(k, v) { const c = cheats(); c[k] = v; localStorage.setItem(CHEAT_KEY, JSON.stringify(c)); return c; }
   const anyCheat = c => Object.keys(CHEATS).some(k => c[k]);
 
+  // ---- Staff ----
+  const MANAGER_TIERS = [
+    { tier: 'novice', title: 'Junior Scheduler', q: 0.45, wage: 500, desc: 'Cheap. Picks reasonable races, sometimes over-races horses.' },
+    { tier: 'seasoned', title: 'Racing Secretary', q: 0.72, wage: 1400, desc: 'Solid race selection and sensible rest.' },
+    { tier: 'elite', title: 'Elite Racing Manager', q: 0.95, wage: 3500, desc: 'Finds the best spots, manages fatigue expertly, optimal training.' },
+  ];
+  const JOCKEY_MAX = 4;          // hired jockeys
+  const JOCKEY_RIDES_PER_WEEK = 2;
+  const MAX_OWN_PER_RACE = 2;
+  const AUTO_DEFAULT = { scope: 'off', training: true, riders: 'best', doubles: true, simMine: false };
+
   const WEEKS_PER_YEAR = 24;
   const FEATURES = [
     { week: 3, name: 'Frostline Stakes', grade: 'L', dist: 1400, surface: 'turf' },
@@ -386,7 +397,7 @@ const Data = (() => {
   }
 
   return {
-    CHEATS, ASSISTS, cheats, setCheat, anyCheat, DIFFICULTY, diff, rand, randi, pick, clamp, uid, horseName, personName, RIVAL_STABLES, SILK_COLORS, PATTERNS, TRAITS, TRAIT_KEYS,
+    MANAGER_TIERS, JOCKEY_MAX, JOCKEY_RIDES_PER_WEEK, MAX_OWN_PER_RACE, AUTO_DEFAULT, CHEATS, ASSISTS, cheats, setCheat, anyCheat, DIFFICULTY, diff, rand, randi, pick, clamp, uid, horseName, personName, RIVAL_STABLES, SILK_COLORS, PATTERNS, TRAITS, TRAIT_KEYS,
     GRADES, GRADE_ORDER, GRADE_SKILL, WEEKS_PER_YEAR, FEATURES, TRACKS, DISTANCES, GOINGS, PURSE_SPLIT, TRAINING,
     FACILITIES, FAC_COST, STUDS, COACH_NAME, coachLine,
   };

@@ -54,7 +54,8 @@ const RaceEngine = (() => {
       const lvl = cfg.jockeyLevel || 1;
       this.window = Math.min(0.24, (0.055 + s.temperament * 0.0006 + lvl * 0.0025) * (this.has('freeSpirit') ? 0.8 : 1) * this.dif.window);
       this.whipPow = 0.045 * (this.has('whipShy') ? 0.5 : 1) * (1 + lvl * 0.01);
-      this.sprite = Sprites.horse({ coat: h.coat, socks: h.socks, blaze: h.blaze, silks: cfg.silks });
+      this.owned = cfg.owned || null;
+      this.sprite = race.sim ? null : Sprites.horse({ coat: h.coat, socks: h.socks, blaze: h.blaze, silks: cfg.silks });
       this.style = h.style || 'stalk';
     }
     drainPerM(pace, extraWhip = 0) {
@@ -70,9 +71,9 @@ const RaceEngine = (() => {
     return { Firm: 0, Fast: 0, Good: 1, 'Good to Soft': 2, Soft: 3, Sloppy: 3, Heavy: 4 }[g] ?? 1;
   }
 
-  function setupRace(cfg) {
+  function setupRace(cfg, sim = false) {
     const race = {
-      cfg, cheats: Data.cheats(), dist: cfg.dist, surface: cfg.surface, going: cfg.going, goingIdx: goingIndex(cfg.going), hurdles: cfg.hurdles,
+      sim, cfg, cheats: Data.cheats(), dist: cfg.dist, surface: cfg.surface, going: cfg.going, goingIdx: goingIndex(cfg.going), hurdles: cfg.hurdles,
       t: 0, phase: 'intro', phaseT: 0, openAt: rand(1.6, 3.0), gateOpen: false,
       runners: [], player: null, camX: 0, particles: [], flags: [], finishOrder: [],
       stats: { perfects: 0, goods: 0, misses: 0, whips: 0, bestStreak: 0, streak: 0, falseStart: false, reaction: 0 },
@@ -89,7 +90,7 @@ const RaceEngine = (() => {
     if (race.hurdles) for (let x = 300; x < race.dist - 150; x += 260 + Math.random() * 60) race.hurdleXs.push(Math.round(x));
     if (race.dist >= 1200) race.bends = [[race.dist * 0.2, race.dist * 0.36], [race.dist * 0.55, race.dist * 0.7]];
     else race.bends = [[race.dist * 0.3, race.dist * 0.5]];
-    buildScenery(race);
+    if (!sim) buildScenery(race);
     return race;
   }
 
@@ -377,7 +378,7 @@ const RaceEngine = (() => {
       }
       // dust
       r.dust -= dt;
-      if (r.dust <= 0 && r.v > 5) {
+      if (!race.sim && r.dust <= 0 && r.v > 5) {
         r.dust = 0.06;
         const sx = (r.x - race.camX) * PPM + 190 - 36;
         if (sx > -40 && sx < LW + 40) race.particles.push({ x: sx + race.camX * PPM, y: laneY(race, r.lane) - 1, vx: -rand(10, 40), vy: -rand(20, 60), life: rand(0.25, 0.5), c: race.surface === 'dirt' ? '#8a6a48' : '#4a7a30', world: true });
@@ -405,7 +406,7 @@ const RaceEngine = (() => {
     } else {
       const fallChance = 0.32 * (1 - Math.min(1, jumpSkill) * 0.7) * (jt < 0 ? 1 : 0.5);
       r.v *= jt < 0 ? 0.55 : 0.75; r.stumble = 1.0;
-      Sfx.thud();
+      if (!race.sim) Sfx.thud();
       if (Math.random() < fallChance) {
         r.fallen = true;
         if (r.isPlayer) { race.banner = { text: 'UNSEATED!', t: 0, c: '#f55' }; coachSay(race, 'fall', true); }
@@ -424,9 +425,7 @@ const RaceEngine = (() => {
     return live.indexOf(r) + 1;
   }
 
-  function endRace(race) {
-    if (race.ended) return;
-    race.ended = true;
+  function buildResult(race) {
     // anyone unfinished: project finish time
     for (const r of race.runners) {
       if (!r.finished && !r.fallen) r.finishTime = race.t - race.openT + (race.dist - r.x) / Math.max(5, r.v);
@@ -436,22 +435,45 @@ const RaceEngine = (() => {
       return a.finishTime - b.finishTime;
     });
     const p = race.player;
-    const dq = p.whipCount >= WHIP_DQ && !race.cheats.whipAmnesty;
+    const dq = !!p && p.whipCount >= WHIP_DQ && !race.cheats.whipAmnesty;
     let final = order.slice();
     if (dq) { final = final.filter(r => r !== p); final.push(p); }
     const win = final[0];
-    const res = {
+    return {
       order: final.map((r, i) => ({
-        horse: r.horse, isPlayer: r.isPlayer, place: i + 1, time: r.finishTime, silks: r.silks, stableName: r.cfg.stableName,
+        horse: r.horse, isPlayer: r.isPlayer, owned: r.owned, rider: r.cfg.rider, place: i + 1, time: r.finishTime, silks: r.silks, stableName: r.cfg.stableName,
         dnf: r.fallen, fell: r.fallen, dq: r.isPlayer && dq,
         margin: i === 0 ? '' : r.fallen ? 'Fell' : marginText((r.finishTime - final[i - 1].finishTime) * 16),
         behind: i === 0 || r.fallen ? 0 : (r.finishTime - win.finishTime),
       })),
-      stats: { ...race.stats, whips: race.cheats.whipAmnesty ? Math.min(p.whipCount, WHIP_LIMIT) : p.whipCount },
-      cheated: Object.keys(Data.CHEATS).filter(k => race.cheats[k]),
+      stats: p ? { ...race.stats, whips: race.cheats.whipAmnesty ? Math.min(p.whipCount, WHIP_LIMIT) : p.whipCount }
+        : { perfects: 0, goods: 0, misses: 0, whips: 0, bestStreak: 0, streak: 0, falseStart: false, reaction: 0 },
+      cheated: p ? Object.keys(Data.CHEATS).filter(k => race.cheats[k]) : [],
+      simulated: race.sim,
     };
+  }
+
+  function endRace(race) {
+    if (race.ended) return;
+    race.ended = true;
+    const res = buildResult(race);
     stop();
     if (onDone) onDone(res);
+  }
+
+  /** Run a whole race instantly with every horse AI-ridden (used for hired-jockey and auto-ridden races). */
+  function simulate(cfg) {
+    const race = setupRace({ ...cfg, runners: cfg.runners.map(r => ({ ...r, isPlayer: false })) }, true);
+    race.gateOpen = true; race.phase = 'run'; race.openT = 0;
+    for (const r of race.runners) r.startDelay = clamp(rand(0.12, 0.5) - r.horse.stats.accel * 0.002 - (r.has('quickStart') ? 0.1 : 0), 0.05, 0.7);
+    const dt = 1 / 30;
+    while (race.t < 900) {
+      race.t += dt;
+      for (const r of race.runners) if (!r.started && race.t >= r.startDelay) r.started = true;
+      simRunners(race, dt);
+      if (race.runners.every(r => r.finished || r.fallen)) break;
+    }
+    return buildResult(race);
   }
 
   function marginText(m) {
@@ -739,11 +761,11 @@ const RaceEngine = (() => {
     if (r.fallen) { g.globalAlpha = Math.max(0, 1 - (race.t % 0.4 < 0.2 ? 0.5 : 0)); }
     g.drawImage(img, x - 49, gy - 42 - oy);
     g.globalAlpha = 1;
-    if (r.isPlayer) {
-      // marker arrow
+    if (r.isPlayer || r.owned) {
+      // marker arrow (yellow: you, cyan: your other runner)
       const ay = gy - 52 - oy + Math.round(Math.sin(race.t * 6));
       g.fillStyle = '#111'; g.fillRect(x - 21, ay - 1, 7, 5);
-      g.fillStyle = '#ffe040'; g.fillRect(x - 20, ay, 5, 2); g.fillRect(x - 19, ay + 2, 3, 1); g.fillRect(x - 18, ay + 3, 1, 1);
+      g.fillStyle = r.isPlayer ? '#ffe040' : '#40e0f0'; g.fillRect(x - 20, ay, 5, 2); g.fillRect(x - 19, ay + 2, 3, 1); g.fillRect(x - 18, ay + 3, 1, 1);
     }
   }
 
@@ -779,8 +801,8 @@ const RaceEngine = (() => {
     race.runners.forEach((r, i) => {
       const x = wx(race, r.x); if (x < -40 || x > LW + 40) return;
       const y = laneY(race, r.lane);
-      if (!r.isPlayer) return;
-      txt('YOU', (x - 17) * S, (y - 56) * S, 12, '#ffe040', 'center');
+      if (r.isPlayer) txt('YOU', (x - 17) * S, (y - 56) * S, 12, '#ffe040', 'center');
+      else if (r.owned) txt(r.cfg.rider ? r.cfg.rider.split(' ')[0].toUpperCase() : 'OURS', (x - 17) * S, (y - 56) * S, 11, '#40e0f0', 'center');
     });
 
     // top bar
@@ -1038,5 +1060,5 @@ const RaceEngine = (() => {
   // touch / button input
   function press(k) { keyQ.push(k); }
 
-  return { start, stop, press, marginText, PACE_NAME, _debug: () => R };
+  return { start, stop, press, simulate, marginText, PACE_NAME, _debug: () => R };
 })();

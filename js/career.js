@@ -121,6 +121,7 @@ const Career = (() => {
       seasons: [], history: [], trophies: [], news: [],
       totals: { wins: 0, starts: 0, earnings: 0, g1: 0, perfects: 0 },
       weeksBroke: 0, gameOver: false, coach: Data.coachLine('hub'),
+      jockeys: [], jockeyMarket: [], managerMarket: [], manager: null, auto: { ...D.AUTO_DEFAULT },
     };
     const starter = o.starter;
     starter.owner = 'player';
@@ -134,7 +135,7 @@ const Career = (() => {
         s.ai.horses.push(makeHorse(q, { owner: 'ai', stableId: id, age: randi(2, 7) }));
       }
     });
-    refreshMarket(s);
+    refreshMarket(s); refreshStaffMarket(s);
     addNews(s, `${s.stable.name} opens its doors. ${D.COACH_NAME} has been hired. She is already disappointed.`);
     return s;
   }
@@ -156,6 +157,11 @@ const Career = (() => {
       const s = JSON.parse(t);
       if (!s.entries) s.entries = s.entry ? [s.entry] : [];
       delete s.entry;
+      for (const e of s.entries) if (!e.rider) e.rider = 'player';
+      if (!s.jockeys) s.jockeys = [];
+      if (!s.jockeyMarket || !s.managerMarket) refreshStaffMarket(s);
+      if (s.manager === undefined) s.manager = null;
+      s.auto = { ...D.AUTO_DEFAULT, ...(s.auto || {}) };
       return s;
     } catch (e) { return null; }
   }
@@ -189,7 +195,7 @@ const Career = (() => {
       h.price = Math.round(value(h) * rand(0.92, 1.12) / 100) * 100;
       s.market.push(h);
     }
-    s.marketWeek = s.week;
+    s.marketWeek = s.week; s.marketStamp = absWeek(s);
   }
   function buy(s, id) {
     const i = s.market.findIndex(h => h.id === id);
@@ -271,6 +277,7 @@ const Career = (() => {
     if (h.age < 2) return { ok: false, why: 'Too young' };
     if (h.fatigue >= 85) return { ok: false, why: 'Too tired' };
     if (s.entries.some(e => e.horseId === h.id && e.raceId !== race.id)) return { ok: false, why: 'Entered elsewhere' };
+    if (s.entries.filter(e => e.raceId === race.id && e.horseId !== h.id).length >= D.MAX_OWN_PER_RACE) return { ok: false, why: `Already ${D.MAX_OWN_PER_RACE} of yours` };
     if (G.maiden && h.record.wins > 0) return { ok: false, why: 'Maidens only' };
     const r = rating(h, race.hurdles);
     if (G.maxRating && r > G.maxRating) return { ok: false, why: `Rating > ${G.maxRating}` };
@@ -283,7 +290,7 @@ const Career = (() => {
 
   function stableById(s, id) { return s.ai.stables.find(x => x.id === id); }
 
-  function buildField(s, race, exclude = new Set()) {
+  function buildField(s, race, exclude = new Set(), ownCount = 1) {
     const G = D.GRADES[race.grade];
     const sh = D.diff(s.difficulty).field;
     const lo = G.band[0] + sh, hi = G.band[1] + sh;
@@ -291,7 +298,7 @@ const Career = (() => {
     if (G.maiden) cands = cands.filter(h => h.record.wins === 0 || rating(h) < lo + 8);
     cands = cands.map(h => ({ h, r: rating(h, race.hurdles) })).filter(c => c.r >= lo - 6 && c.r <= hi + 3);
     cands.sort(() => Math.random() - 0.5);
-    const n = race.fieldSize - 1;
+    const n = Math.max(2, race.fieldSize - ownCount);
     const field = cands.slice(0, n).map(c => c.h);
     while (field.length < n) {
       const st = pick(s.ai.stables);
@@ -309,12 +316,57 @@ const Career = (() => {
     return { horse: h, silks: st.silks, jockeySkill: skill, stableName: st.name, isPlayer: false };
   }
 
-  // Build complete race config for a player entry
-  function raceConfig(s, race, horse) {
-    const field = buildField(s, race, new Set());
+  // ---------------------------------------------------------------- riders
+  const playerSimSkill = s => clamp(0.45 + s.jockey.level * 0.02, 0, 0.9);
+  function riderInfo(s, rider) {
+    if (rider === 'player') return { name: s.jockey.name + ' (you)', skill: playerSimSkill(s) };
+    const j = s.jockeys.find(x => x.id === rider);
+    return j ? { name: j.name, skill: j.skill } : { name: 'Stable lad', skill: 0.3 };
+  }
+  const ridesThisWeek = (s, rider) => s.entries.filter(e => e.rider === rider).length;
+  /** Riders free for a race: not already riding in it, and hired jockeys under their weekly ride limit. */
+  function availableRiders(s, raceId, exceptHorseId = null) {
+    const inRace = s.entries.filter(e => e.raceId === raceId && e.horseId !== exceptHorseId).map(e => e.rider);
+    const out = [];
+    if (!inRace.includes('player')) out.push('player');
+    for (const j of s.jockeys) {
+      const mine = s.entries.filter(e => e.rider === j.id && e.horseId !== exceptHorseId).length;
+      if (!inRace.includes(j.id) && mine < D.JOCKEY_RIDES_PER_WEEK) out.push(j.id);
+    }
+    return out;
+  }
+  function enter(s, raceId, horseId, rider, auto = false) {
+    const race = (s.calendar[s.week - 1] || []).find(r => r.id === raceId);
+    const h = s.horses.find(x => x.id === horseId);
+    if (!race || !h) return 'Not found';
+    const el = eligibility(s, h, race);
+    if (!el.ok) return el.why;
+    if (!availableRiders(s, raceId, horseId).includes(rider)) return 'That rider is not available for this race';
+    s.entries = s.entries.filter(e => e.horseId !== horseId);
+    s.entries.push({ raceId, horseId, rider, auto });
+    return null;
+  }
+  function setRider(s, horseId, rider) {
+    const e = s.entries.find(x => x.horseId === horseId);
+    if (!e) return 'No entry';
+    if (!availableRiders(s, e.raceId, horseId).includes(rider)) return 'That rider is not available for this race';
+    e.rider = rider; e.auto = false;
+    return null;
+  }
+
+  /** Race config for one race and all of your entries in it. interactive: the player rides their own entry live. */
+  function raceConfig(s, race, group, interactive = true) {
+    const field = buildField(s, race, new Set(), group.length);
     const runners = field.map(h => aiRunnerCfg(s, h, race));
-    const lanePlayer = randi(0, runners.length);
-    runners.splice(lanePlayer, 0, { horse, silks: s.stable.silks, jockeySkill: 0, stableName: s.stable.name, isPlayer: true, jockeyLevel: s.jockey.level });
+    group.forEach((e, i) => {
+      const horse = s.horses.find(h => h.id === e.horseId);
+      const ri = riderInfo(s, e.rider);
+      const silks = i === 0 ? s.stable.silks : { ...s.stable.silks, cap: s.stable.silks.c1 !== s.stable.silks.c2 ? s.stable.silks.c1 : '#f0f0f0' };
+      runners.splice(randi(0, runners.length), 0, {
+        horse, silks, jockeySkill: ri.skill, stableName: s.stable.name, isPlayer: interactive && e.rider === 'player',
+        owned: horse.id, rider: ri.name, jockeyLevel: s.jockey.level,
+      });
+    });
     return {
       name: race.name, grade: race.grade, gradeName: D.GRADES[race.grade].name, dist: race.dist, surface: race.surface,
       going: race.going, hurdles: race.hurdles, purse: race.purse, track: race.track, feature: race.feature, runners, difficulty: s.difficulty || 'normal',
@@ -324,99 +376,242 @@ const Career = (() => {
   // ---------------------------------------------------------------- applying results
   const placeStr = n => n + (n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th');
 
-  function applyResult(s, race, horse, res) {
+  /** Apply a finished race (played or simulated) for every one of your entries in it. */
+  function applyResult(s, race, res, group) {
     const G = D.GRADES[race.grade];
-    const out = { prize: 0, repDelta: 0, xp: 0, fine: 0, injury: 0, levelUp: false, trophy: null, lines: [] };
-    s.money -= race.fee;
-    out.lines.push(`Entry fee: -$${race.fee.toLocaleString()}`);
-    const me = res.order.find(r => r.isPlayer);
-    const place = me.place;
     const n = res.order.length;
-    // AI records
+    const out = { prize: 0, repDelta: 0, xp: 0, fine: 0, levelUp: false, trophy: null, lines: [], horses: [] };
+    // records for every runner in the race
     for (const r of res.order) {
       const h = r.horse;
       h.ranWeek = true;
-      const prize = r.dq || r.dnf ? 0 : Math.round(race.purse * (D.PURSE_SPLIT[r.place - 1] || 0));
+      const ok = !r.dq && !r.dnf;
+      const prize = ok ? Math.round(race.purse * (D.PURSE_SPLIT[r.place - 1] || 0)) : 0;
       h.record.starts++;
-      if (r.place === 1 && !r.dq && !r.dnf) { h.record.wins++; if (race.grade === 'G1' || race.grade === 'CROWN') h.record.g1++; }
-      if (r.place <= 3 && !r.dq && !r.dnf) h.record.places++;
+      if (r.place === 1 && ok) { h.record.wins++; if (race.grade === 'G1' || race.grade === 'CROWN') h.record.g1++; }
+      if (r.place <= 3 && ok) h.record.places++;
       h.record.earnings += prize;
-      if (!r.isPlayer) {
+      if (!r.owned) {
         const st = stableById(s, h.stableId);
         if (st) { st.earnings += prize; if (r.place === 1) st.wins++; }
         h.form = clamp(h.form + (r.place === 1 ? 2 : r.place <= 3 ? 1 : -1), -5, 5);
-      } else out.prize = prize;
-    }
-    // player
-    if (me.dq) { out.lines.push('DISQUALIFIED by the stewards (excessive whip).'); out.fine = 2000 + race.fee; }
-    else if (res.stats.whips > 7) { out.fine = 500 * (res.stats.whips - 7); out.lines.push(`Stewards fine for whip use: -$${out.fine.toLocaleString()}`); }
-    s.money += out.prize - out.fine;
-    if (out.prize) out.lines.push(`Prize money: +$${out.prize.toLocaleString()}`);
-
-    // reputation
-    let rep = 0;
-    if (!me.dq && !me.dnf) {
-      if (place === 1) rep = G.repWin; else if (place === 2) rep = G.repWin * 0.5; else if (place === 3) rep = G.repWin * 0.3;
-      else if (place <= Math.ceil(n / 2)) rep = 0.4; else if (place === n) rep = -0.6;
-    } else rep = -2;
-    out.repDelta = Math.round(rep * 10) / 10;
-    s.rep = clamp(Math.round((s.rep + rep) * 10) / 10, 0, 100);
-
-    // horse effects
-    horse.fatigue = clamp(horse.fatigue + 20 + race.dist / 220 + (race.hurdles ? 6 : 0), 0, 100);
-    horse.form = clamp(horse.form + (place === 1 ? 2 : place <= 3 ? 1 : -1), -5, 5);
-    // small experience gains
-    const gainK = race.hurdles ? ['jumping', 'stamina'] : race.dist <= 1400 ? ['speed', 'accel'] : race.dist >= 2400 ? ['stamina', 'temperament'] : ['speed', 'agility'];
-    for (const k of gainK) horse.stats[k] = Math.min(horse.pot[k], horse.stats[k] + rand(0.3, 1.2));
-    horse.peak = Math.max(horse.peak, rating(horse));
-    // injury
-    let inj = 0.015 + Math.max(0, horse.fatigue - 60) * 0.004;
-    if (horse.traits.includes('fragile')) inj *= 2;
-    if (me.fell) inj += 0.25;
-    inj *= 1.25 - s.facilities.vet * 0.12;
-    if (Math.random() < inj) {
-      horse.injury = Math.max(1, randi(2, 6) - Math.floor(s.facilities.vet / 2));
-      out.injury = horse.injury;
-      out.lines.push(`${horse.name} came back sore: out for ${horse.injury} week(s).`);
-    }
-    horse.log.unshift({ y: s.year, w: s.week, race: race.name, grade: race.grade, place, n, prize: out.prize, dq: me.dq, dnf: me.dnf });
-    if (horse.log.length > 30) horse.log.length = 30;
-
-    // jockey
-    out.xp = Math.round(15 + res.stats.perfects * 0.1 + (place === 1 ? 35 : place <= 3 ? 15 : 0) + G.repWin);
-    s.jockey.xp += out.xp;
-    while (s.jockey.xp >= s.jockey.level * 100 && s.jockey.level < 25) { s.jockey.xp -= s.jockey.level * 100; s.jockey.level++; out.levelUp = true; }
-    if (out.levelUp) out.lines.push(`Jockey level up! Now level ${s.jockey.level}.`);
-
-    // season & totals
-    s.season.starts++; s.totals.starts++; s.totals.perfects += res.stats.perfects;
-    s.season.earnings += out.prize; s.totals.earnings += out.prize;
-    if (place === 1 && !me.dq && !me.dnf) {
-      s.season.wins++; s.totals.wins++;
-      if (race.grade === 'G1' || race.grade === 'CROWN') s.totals.g1++;
-      if (race.feature) {
-        out.trophy = { name: race.name, year: s.year, horse: horse.name, kind: race.grade === 'CROWN' ? 'crown' : race.grade === 'G1' ? 'gold' : race.grade === 'G2' ? 'silver' : 'bronze' };
-        s.trophies.push(out.trophy);
       }
-      // Triple Crown tracking
-      if (race.crown) {
-        const c = s.season.crown[horse.id] = s.season.crown[horse.id] || [];
-        if (!c.includes(race.crown)) c.push(race.crown);
-        if (c.length === 3) {
-          s.trophies.push({ name: 'TRIPLE CROWN', year: s.year, horse: horse.name, kind: 'crown' });
-          s.rep = clamp(s.rep + 15, 0, 100);
-          out.lines.push('*** TRIPLE CROWN! *** History is made.');
-          addNews(s, `${horse.name} completes the TRIPLE CROWN! The coach called it "adequate".`);
+    }
+    const winner = res.order[0];
+    for (const e of group) {
+      const row = res.order.find(r => r.owned === e.horseId);
+      const horse = s.horses.find(h => h.id === e.horseId);
+      if (!row || !horse) continue;
+      const place = row.place, ok = !row.dq && !row.dnf;
+      const prize = ok ? Math.round(race.purse * (D.PURSE_SPLIT[place - 1] || 0)) : 0;
+      const ri = riderInfo(s, e.rider);
+      const jk = e.rider !== 'player' ? s.jockeys.find(j => j.id === e.rider) : null;
+      const cut = jk ? Math.round(prize * 0.08) : 0;
+      let fine = 0;
+      s.money -= race.fee;
+      if (row.isPlayer) {
+        if (row.dq) { fine = 2000 + race.fee; out.lines.push('DISQUALIFIED by the stewards (excessive whip).'); }
+        else if (res.stats.whips > 7) { fine = 500 * (res.stats.whips - 7); out.lines.push(`Stewards fine for whip use: -$${fine.toLocaleString()}`); }
+      }
+      s.money += prize - fine - cut;
+      out.prize += prize; out.fine += fine;
+      out.lines.push(`${horse.name} · ${ri.name}: ${row.dq ? 'DQ' : row.dnf ? 'fell' : placeStr(place) + '/' + n}${prize ? ` · +$${prize.toLocaleString()}` : ''}${cut ? ` (jockey's 8%: -$${cut.toLocaleString()})` : ''} · fee -$${race.fee.toLocaleString()}`);
+      // reputation
+      let rep = 0;
+      if (ok) {
+        if (place === 1) rep = G.repWin; else if (place === 2) rep = G.repWin * 0.5; else if (place === 3) rep = G.repWin * 0.3;
+        else if (place <= Math.ceil(n / 2)) rep = 0.4; else if (place === n) rep = -0.6;
+      } else rep = -2;
+      out.repDelta = Math.round((out.repDelta + rep) * 10) / 10;
+      s.rep = clamp(Math.round((s.rep + rep) * 10) / 10, 0, 100);
+      // horse effects
+      horse.fatigue = clamp(horse.fatigue + 20 + race.dist / 220 + (race.hurdles ? 6 : 0), 0, 100);
+      horse.form = clamp(horse.form + (place === 1 ? 2 : place <= 3 ? 1 : -1), -5, 5);
+      const gainK = race.hurdles ? ['jumping', 'stamina'] : race.dist <= 1400 ? ['speed', 'accel'] : race.dist >= 2400 ? ['stamina', 'temperament'] : ['speed', 'agility'];
+      for (const k of gainK) horse.stats[k] = Math.min(horse.pot[k], horse.stats[k] + rand(0.3, 1.2));
+      horse.peak = Math.max(horse.peak, rating(horse));
+      let inj = 0.015 + Math.max(0, horse.fatigue - 60) * 0.004;
+      if (horse.traits.includes('fragile')) inj *= 2;
+      if (row.fell) inj += 0.25;
+      inj *= 1.25 - s.facilities.vet * 0.12;
+      let injury = 0;
+      if (Math.random() < inj) {
+        injury = horse.injury = Math.max(1, randi(2, 6) - Math.floor(s.facilities.vet / 2));
+        out.lines.push(`${horse.name} came back sore: out for ${horse.injury} week(s).`);
+      }
+      horse.log.unshift({ y: s.year, w: s.week, race: race.name, grade: race.grade, place, n, prize, dq: row.dq, dnf: row.dnf, rider: ri.name });
+      if (horse.log.length > 30) horse.log.length = 30;
+      // riders
+      if (e.rider === 'player') {
+        const xp = Math.round((15 + res.stats.perfects * 0.1 + (place === 1 ? 35 : place <= 3 ? 15 : 0) + G.repWin) * (row.isPlayer ? 1 : 0.5));
+        out.xp += xp; s.jockey.xp += xp;
+        while (s.jockey.xp >= s.jockey.level * 100 && s.jockey.level < 25) { s.jockey.xp -= s.jockey.level * 100; s.jockey.level++; out.levelUp = true; }
+        if (row.isPlayer) s.totals.perfects += res.stats.perfects;
+      } else if (jk) {
+        jk.rides++; jk.earnings += cut;
+        if (place === 1 && ok) jk.wins++;
+        jk.skill = Math.min(0.97, jk.skill + 0.002 + (place === 1 ? 0.004 : 0));
+      }
+      // season & totals
+      s.season.starts++; s.totals.starts++;
+      s.season.earnings += prize; s.totals.earnings += prize;
+      if (place === 1 && ok) {
+        s.season.wins++; s.totals.wins++;
+        if (race.grade === 'G1' || race.grade === 'CROWN') s.totals.g1++;
+        if (race.feature) {
+          out.trophy = { name: race.name, year: s.year, horse: horse.name, kind: race.grade === 'CROWN' ? 'crown' : race.grade === 'G1' ? 'gold' : race.grade === 'G2' ? 'silver' : 'bronze' };
+          s.trophies.push(out.trophy);
+        }
+        if (race.crown) {
+          const c = s.season.crown[horse.id] = s.season.crown[horse.id] || [];
+          if (!c.includes(race.crown)) c.push(race.crown);
+          if (c.length === 3) {
+            s.trophies.push({ name: 'TRIPLE CROWN', year: s.year, horse: horse.name, kind: 'crown' });
+            s.rep = clamp(s.rep + 15, 0, 100);
+            out.lines.push('*** TRIPLE CROWN! *** History is made.');
+            addNews(s, `${horse.name} completes the TRIPLE CROWN! The coach called it "adequate".`);
+          }
         }
       }
+      if (place <= 3 && ok) s.season.places++;
+      s.history.unshift({ y: s.year, w: s.week, race: race.name, grade: race.grade, horse: horse.name, place, n, prize, rider: ri.name });
+      if (s.history.length > 200) s.history.length = 200;
+      addNews(s, row.dq ? `${horse.name} disqualified in ${the(race.name)}.` : place === 1 ? `${horse.name} (${ri.name}) wins ${the(race.name)}!` : `${horse.name} finishes ${placeStr(place)} in ${the(race.name)}; ${winner.horse.name} wins.`);
+      out.horses.push({ horse: horse.name, rider: ri.name, place, n, prize, cut, dq: row.dq, dnf: row.dnf, injury, race: race.name, grade: race.grade });
     }
-    if (place <= 3 && !me.dq && !me.dnf) s.season.places++;
-    s.history.unshift({ y: s.year, w: s.week, race: race.name, grade: race.grade, horse: horse.name, place, n, prize: out.prize });
-    if (s.history.length > 200) s.history.length = 200;
-    const winner = res.order[0];
-    addNews(s, me.dq ? `${horse.name} disqualified in ${the(race.name)}.` : place === 1 ? `${horse.name} wins ${the(race.name)}!` : `${horse.name} finishes ${placeStr(place)} in ${the(race.name)}; ${winner.horse.name} wins.`);
+    if (out.levelUp) out.lines.push(`Jockey level up! Now level ${s.jockey.level}.`);
     race.done = true;
     return out;
+  }
+
+  // ---------------------------------------------------------------- staff
+  const absWeek = s => (s.year - 1) * D.WEEKS_PER_YEAR + s.week;
+  const jockeyWage = skill => Math.round((150 + skill * skill * 2600) / 10) * 10;
+  function refreshStaffMarket(s) {
+    s.jockeyMarket = [];
+    for (let i = 0; i < 4; i++) {
+      const skill = clamp(rand(0.28, 0.55) + s.rep * 0.004 + rand(0, 0.18), 0.2, 0.93);
+      s.jockeyMarket.push({ id: uid(), name: D.personName(), skill, wage: jockeyWage(skill), age: randi(19, 38), rides: 0, wins: 0, earnings: 0 });
+    }
+    s.managerMarket = D.MANAGER_TIERS.map(t => ({ ...t, name: D.personName() }));
+  }
+  const wages = s => s.jockeys.reduce((a, j) => a + j.wage, 0) + (s.manager ? s.manager.wage : 0);
+  function hireJockey(s, id) {
+    const j = s.jockeyMarket.find(x => x.id === id);
+    if (!j) return 'Not found';
+    if (s.jockeys.length >= D.JOCKEY_MAX) return `You can retain at most ${D.JOCKEY_MAX} jockeys.`;
+    const fee = j.wage * 3;
+    if (s.money < fee) return `Signing fee is $${fee.toLocaleString()}.`;
+    s.money -= fee;
+    s.jockeys.push(j); s.jockeyMarket = s.jockeyMarket.filter(x => x !== j);
+    addNews(s, `${s.stable.name} signs jockey ${j.name}.`);
+    return null;
+  }
+  function releaseJockey(s, id) {
+    const j = s.jockeys.find(x => x.id === id);
+    if (!j) return;
+    s.jockeys = s.jockeys.filter(x => x !== j);
+    s.entries = s.entries.filter(e => e.rider !== id);
+    addNews(s, `Jockey ${j.name} has left the stable.`);
+  }
+  function hireManager(s, tier) {
+    const m = s.managerMarket.find(x => x.tier === tier);
+    if (!m) return 'Not found';
+    const fee = m.wage * 4;
+    if (s.money < fee) return `Signing fee is $${fee.toLocaleString()}.`;
+    s.money -= fee;
+    s.manager = { ...m };
+    if (s.auto.scope === 'off') s.auto.scope = 'all';
+    addNews(s, `${m.name} hired as ${m.title}.`);
+    return null;
+  }
+  function fireManager(s) {
+    if (!s.manager) return;
+    addNews(s, `${s.manager.name} (${s.manager.title}) has been let go.`);
+    s.manager = null;
+    s.entries.forEach(e => { e.auto = false; });
+  }
+  function managedHorses(s) {
+    if (!s.manager || s.auto.scope === 'off') return [];
+    return s.horses.filter(h => s.auto.scope === 'all' || h.managed);
+  }
+  const isManaged = (s, h) => !!s.manager && (s.auto.scope === 'all' || (s.auto.scope === 'selected' && !!h.managed));
+
+  /** Estimated value of running horse h in race r (purse share + reputation, minus fee). */
+  function expectedValue(s, h, r) {
+    const G = D.GRADES[r.grade];
+    let eff = rating(h, r.hurdles);
+    const dd = r.dist - h.optDist;
+    eff -= Math.abs(dd) / 100 * (dd > 0 ? 1.4 : 0.8);
+    if (h.surface !== r.surface) eff -= 1.5;
+    if (r.hurdles && h.stats.jumping < 40) eff -= 6;
+    eff += h.form * 0.4 - h.fatigue * 0.05;
+    const mid = (G.band[0] + G.band[1]) / 2 + D.diff(s.difficulty).field;
+    const z = (eff - mid) / 5;
+    const pWin = 1 / (1 + Math.exp(-(z * 1.6 - 1.2)));
+    const pPlace = 1 / (1 + Math.exp(-(z * 1.6)));
+    return r.purse * (pWin * 0.58 + (pPlace - pWin) * 0.15) + G.repWin * 500 * pWin - r.fee;
+  }
+
+  function managerTraining(s, h, q, restAt) {
+    if (h.injury > 0 || h.fatigue > restAt) return 'rest';
+    if (h.fatigue > restAt - 18) return Math.random() < q ? 'swim' : 'bond';
+    const prof = h.profile || 'middle';
+    const hurdler = h.traits.includes('natJumper') || rating(h, true) > rating(h) + 2;
+    const w = { speed: 1.2, stamina: 1, accel: 0.9, agility: 0.5, temperament: 0.55, jumping: hurdler ? 1.1 : 0.05 };
+    if (prof === 'sprinter') { w.speed = 1.4; w.accel = 1.25; w.stamina = 0.5; }
+    if (prof === 'stayer') { w.stamina = 1.45; w.speed = 0.95; w.accel = 0.6; }
+    const map = { speed: 'speed', stamina: 'stamina', accel: 'accel', agility: 'agility', jumping: 'jumping', temperament: 'bond' };
+    let best = 'speed', bv = -1;
+    for (const k in w) {
+      const v = (h.pot[k] - h.stats[k]) * w[k] * (1 + rand(-1, 1) * (1 - q) * 0.7);
+      if (v > bv) { bv = v; best = k; }
+    }
+    return map[best];
+  }
+
+  /** The schedule manager plans the coming week: training for managed horses and race entries. Manual entries are kept. */
+  function managerPlan(s) {
+    const m = s.manager;
+    if (!m || s.auto.scope === 'off') return { entered: 0 };
+    const managed = managedHorses(s);
+    const ids = new Set(managed.map(h => h.id));
+    s.entries = s.entries.filter(e => !(e.auto && ids.has(e.horseId)));
+    const q = m.q;
+    const restAt = 70 - q * 22;
+    if (s.auto.training) for (const h of managed) h.plan = managerTraining(s, h, q, restAt);
+    const wk = s.calendar[s.week - 1] || [];
+    const cands = [];
+    for (const h of managed) {
+      if (s.entries.some(e => e.horseId === h.id)) continue;
+      if (h.injury > 0 || h.fatigue > restAt - 10 * q) continue;
+      for (const r of wk) {
+        if (r.done || !eligibility(s, h, r).ok) continue;
+        const ev = expectedValue(s, h, r) + rand(-1, 1) * (1 - q) * r.purse * 0.2;
+        if (ev > r.fee * 0.5) cands.push({ h, r, ev });
+      }
+    }
+    cands.sort((a, b) => b.ev - a.ev);
+    const done = new Set();
+    let entered = 0, playerAuto = s.entries.some(e => e.rider === 'player');
+    for (const c of cands) {
+      if (done.has(c.h.id)) continue;
+      const inRace = s.entries.filter(e => e.raceId === c.r.id);
+      if (inRace.length >= (s.auto.doubles ? D.MAX_OWN_PER_RACE : 1)) continue;
+      if (!eligibility(s, c.h, c.r).ok) continue;
+      const free = availableRiders(s, c.r.id);
+      const hired = free.filter(x => x !== 'player').sort((a, b) => s.jockeys.find(j => j.id === b).skill - s.jockeys.find(j => j.id === a).skill);
+      let rider = null;
+      const canPlayer = free.includes('player') && s.auto.riders !== 'hired';
+      if (canPlayer && (s.auto.riders === 'you' || !playerAuto)) rider = 'player';
+      else if (hired.length) rider = hired[0];
+      else if (canPlayer && s.auto.riders === 'best' && !s.jockeys.length) rider = 'player';
+      if (!rider) continue;
+      if (rider === 'player') playerAuto = true;
+      s.entries.push({ raceId: c.r.id, horseId: c.h.id, rider, auto: true });
+      done.add(c.h.id); entered++;
+    }
+    return { entered };
   }
 
   // ---------------------------------------------------------------- weekly processing
@@ -484,7 +679,7 @@ const Career = (() => {
 
   function upkeep(s) {
     const facil = Object.values(s.facilities).reduce((a, b) => a + b, 0) - 5;
-    return s.horses.length * 350 + s.breeders.length * 200 + facil * 250;
+    return s.horses.length * 350 + s.breeders.length * 200 + facil * 250 + wages(s);
   }
 
   /** Process end of week. Returns report object. */
@@ -523,9 +718,13 @@ const Career = (() => {
     s.entries = [];
     // advance time
     s.week++;
-    if ((s.week - (s.marketWeek || 0)) >= 3 || s.market.length === 0) refreshMarket(s);
     let yearReport = null;
     if (s.week > D.WEEKS_PER_YEAR) yearReport = yearEnd(s);
+    if (absWeek(s) - (s.marketStamp || 0) >= 3 || s.market.length === 0) { refreshMarket(s); refreshStaffMarket(s); }
+    if (s.manager && s.auto.scope !== 'off') {
+      const mp = managerPlan(s);
+      rep.notes.push(`${s.manager.name} lined up ${mp.entered} race entr${mp.entered === 1 ? 'y' : 'ies'} for next week${s.auto.training ? ' and set training plans' : ''}.`);
+    }
     // coach mood
     s.coach = Data.coachLine(s.money < 5000 ? 'hubBroke' : s.season.wins >= 3 && Math.random() < 0.4 ? 'hubWinning' : 'hub');
     rep.year = yearReport;
@@ -601,6 +800,6 @@ const Career = (() => {
   return {
     the, STATS, PROFILES, rating, potRating, flatRating, makeHorse, sexLabel, value, horseSprite, generateCalendar, newCareer, starterChoices,
     save, load, hasSave, wipe, addNews, capacity, breedCapacity, upgradeCost, upgrade, refreshMarket, buy, sell, retireToBreeding, releaseBreeder,
-    breedOptions, breed, eligibility, raceConfig, buildField, aiRunnerCfg, applyResult, trainingPreview, advanceWeek, standings, upkeep, placeStr,
+    breedOptions, breed, eligibility, raceConfig, riderInfo, availableRiders, ridesThisWeek, enter, setRider, refreshStaffMarket, wages, hireJockey, releaseJockey, hireManager, fireManager, managedHorses, isManaged, managerPlan, expectedValue, buildField, aiRunnerCfg, applyResult, trainingPreview, advanceWeek, standings, upkeep, placeStr,
   };
 })();

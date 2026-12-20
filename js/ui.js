@@ -104,7 +104,7 @@ const UI = (() => {
         <div><h3>Lanes &amp; Traffic</h3><p><kbd>↑</kbd>/<kbd>↓</kbd> change lanes. Sitting right behind a horse gives you a <b>draft</b> (less stamina use), but get too close and you're <b>boxed in</b>. On <b>bends</b>, outer lanes lose ground, so get near the rail.</p></div>
         <div><h3>Whip</h3><p><kbd>X</kbd> gives a short burst. The stewards allow ${7}. Go over and you get fined. Use 10 and you're disqualified.</p></div>
         <div><h3>Hurdles</h3><p>In jump races press <kbd>Z</kbd> just before each hurdle (when the HUD chip turns green). Mistimed jumps cost speed, and you might fall.</p></div>
-        <div><h3>Career</h3><p>Each week, give each horse a training plan, enter races (one per horse), and then ride them on race day. Win to earn money and reputation, which unlocks bigger races. Upgrade facilities, buy prospects, and breed your champions. The Triple Crown is the Spring Guineas, the Grand Derby and the Crown Cup.</p></div>
+        <div><h3>Career</h3><p>Each week, give each horse a training plan, enter races (one per horse, up to two of yours per race), and then ride them on race day. Hire jockeys to ride your other horses, and a schedule manager to plan entries and training for you, from a little help up to full automation. Win to earn money and reputation, which unlocks bigger races. Upgrade facilities, buy prospects, and breed your champions. The Triple Crown is the Spring Guineas, the Grand Derby and the Crown Cup.</p></div>
         <div><h3>The Coach</h3><p>Vera Blackwell will pop up during every race to tell you how disappointing you are. That never changes, even when you win.</p></div>
       </div>
       <p class="center"><kbd>ESC</kbd> pauses a race. <kbd>M</kbd> toggles sound.</p>
@@ -166,7 +166,7 @@ const UI = (() => {
     if (S.gameOver) return gameOver();
     const wk = S.calendar[S.week - 1] || [];
     const ents = S.entries.map(e => ({ e, r: wk.find(r => r.id === e.raceId), h: S.horses.find(h => h.id === e.horseId) })).filter(x => x.r && x.h);
-    const tabs = [['stable', 'Stable'], ['races', 'Race Entries'], ['market', 'Market'], ['breeding', 'Breeding'], ['facilities', 'Facilities'], ['standings', 'Standings'], ['records', 'Trophies & Records'], ['news', 'News']];
+    const tabs = [['stable', 'Stable'], ['races', 'Race Entries'], ['market', 'Market'], ['breeding', 'Breeding'], ['staff', 'Staff & Automation'], ['facilities', 'Facilities'], ['standings', 'Standings'], ['records', 'Trophies & Records'], ['news', 'News']];
     show(`
       <div class="hub">
         <header class="topbar">
@@ -186,8 +186,12 @@ const UI = (() => {
             ${coachBox(S.coach || D.coachLine('hub'))}
             <div class="card nextup">
               <h3>This week</h3>
-              ${ents.length ? ents.map(({ r, h }) => `<div class="entry"><p><b>${esc(h.name)}</b> in <b>${esc(C.the(r.name))}</b><br><small>${D.GRADES[r.grade].name} · ${r.dist}m ${r.surface}${r.hurdles ? ' hurdles' : ''} · ${r.going} · Purse ${money(r.purse)}</small></p><button class="btn tiny ghost" data-act="scratch" data-r="${r.id}">Scratch</button></div>`).join('') + `
-                <button class="btn big full" data-act="raceDay">Race Day ▶ ${ents.length > 1 ? '(' + ents.length + ' rides)' : ''}</button>`
+              ${S.manager ? `<p class="muted">Manager: <b>${esc(S.manager.name)}</b> · ${S.auto.scope === 'off' ? 'standing by (automation off)' : S.auto.scope === 'all' ? 'handling all horses' : 'handling selected horses'}</p>` : ''}
+              ${ents.length ? ents.map(({ e, r, h }) => `<div class="entry"><p><b>${esc(h.name)}</b> in <b>${esc(C.the(r.name))}</b>${e.auto ? ' <span class="chip plan">manager</span>' : ''}<br><small>${D.GRADES[r.grade].name} · ${r.dist}m ${r.surface}${r.hurdles ? ' hurdles' : ''} · ${r.going} · Purse ${money(r.purse)}</small><br>
+                  <select data-change="setRider" data-h="${h.id}">${riderOptions(r.id, h.id, e.rider)}</select></p>
+                  <button class="btn tiny ghost" data-act="scratch" data-h="${h.id}">Scratch</button></div>`).join('') + `
+                <button class="btn big full" data-act="raceDay">Race Day ▶</button>
+                <p class="muted center">${raceDaySummary()}</p>`
                 : `<p>No race entry this week. Go to <a data-act="tab" data-t="races">Race Entries</a> to enter one, or just train and advance.</p>
                 <button class="btn big full" data-act="advance">Advance Week ▶</button>`}
               <p class="muted">Weekly upkeep: ${money(C.upkeep(S))}</p>
@@ -207,6 +211,7 @@ const UI = (() => {
       case 'standings': return tabStandings();
       case 'records': return tabRecords();
       case 'news': return tabNews();
+      case 'staff': return tabStaff();
     }
     return '';
   }
@@ -231,7 +236,7 @@ const UI = (() => {
       <h2>Racing String <small>${hs.length}/${C.capacity(S)}</small></h2>
       ${hs.length ? '' : '<p class="muted">You have no racehorses. Visit the Market or wait for a foal.</p>'}
       <div class="hlist">
-        ${hs.map(h => horseCard(h, { extra: `<span class="chip plan">${S.entries.some(e => e.horseId === h.id) ? 'RACING THIS WEEK' : 'Plan: ' + (D.TRAINING[h.plan || 'rest'].name)}</span>` })).join('')}
+        ${hs.map(h => horseCard(h, { extra: `<span class="chip plan">${entryLabel(h)}</span>${C.isManaged(S, h) ? '<span class="chip gold">Managed</span>' : ''}` })).join('')}
       </div>
       <p class="muted">Click a horse to set its training plan, see its stats, sell it or retire it.</p>`;
   }
@@ -249,11 +254,16 @@ const UI = (() => {
           const G = D.GRADES[r.grade];
           const opts = hs.map(h => { const e = C.eligibility(S, h, r); return `<option value="${h.id}" ${e.ok ? '' : 'disabled'}>${esc(h.name)} (${C.rating(h, r.hurdles)})${e.ok ? '' : ' — ' + e.why}</option>`; }).join('');
           const any = hs.some(h => C.eligibility(S, h, r).ok);
-          const entered = S.entries.some(e => e.raceId === r.id);
+          const mine = S.entries.filter(e => e.raceId === r.id);
+          const entered = mine.length > 0;
+          const room = mine.length < D.MAX_OWN_PER_RACE;
+          const riders = C.availableRiders(S, r.id);
+          const enterUI = room && any ? (riders.length ? `<select id="sel_${r.id}">${opts}</select> <select id="rid_${r.id}">${riderOptions(r.id, null, riders[0])}</select> <button class="btn tiny" data-act="enter" data-r="${r.id}">Enter</button>` : '<small class="muted">No free rider. Hire a jockey in Staff.</small>') : '';
           return `<tr class="${r.feature ? 'feature' : ''} ${entered ? 'entered' : ''}">
             <td><b>${esc(r.name)}</b>${r.crown ? ' <span class="chip gold">Triple Crown leg ' + r.crown + '</span>' : ''}${r.hurdles ? ' <span class="chip">Hurdles</span>' : ''}<br><small>${esc(r.track)} · ${r.fieldSize} runners${G.maxRating ? ' · max rating ' + G.maxRating : ''}${G.maiden ? ' · maidens only' : ''}${G.rep ? ' · rep ' + G.rep + '+' : ''}</small></td>
             <td>${G.name}</td><td>${r.dist}m<br><small>${r.surface}</small></td><td>${r.going}</td><td>${money(r.purse)}</td><td>${money(r.fee)}</td>
-            <td>${entered ? `<b class="good">Entered</b>` : any ? `<select id="sel_${r.id}">${opts}</select> <button class="btn tiny" data-act="enter" data-r="${r.id}">Enter</button>` : '<small class="muted">No eligible horse</small>'}</td>
+            <td>${mine.map(e => { const h = S.horses.find(x => x.id === e.horseId); return `<div class="good">✔ ${esc(h ? h.name : '?')} <small>· ${esc(C.riderInfo(S, e.rider).name)}</small> <button class="btn tiny ghost" data-act="scratch" data-h="${e.horseId}">x</button></div>`; }).join('')}
+              ${enterUI || (!entered ? '<small class="muted">No eligible horse</small>' : room ? '' : `<small class="muted">${D.MAX_OWN_PER_RACE} of yours max</small>`)}</td>
           </tr>`;
         }).join('')}
       </table>
@@ -360,8 +370,8 @@ const UI = (() => {
       </div>
       ${S.seasons.length ? `<h3>Seasons</h3><table class="tbl"><tr><th>Year</th><th>Rank</th><th>Wins</th><th>Starts</th><th>Earnings</th><th>Champion</th></tr>${S.seasons.map(s => `<tr><td>${s.year}</td><td>${C.placeStr(s.rank)}</td><td>${s.wins}</td><td>${s.starts}</td><td>${money(s.earnings)}</td><td>${esc(s.champion)}</td></tr>`).join('')}</table>` : ''}
       <h3>Recent rides</h3>
-      <table class="tbl"><tr><th>When</th><th>Race</th><th>Horse</th><th>Result</th><th>Prize</th></tr>
-        ${S.history.slice(0, 25).map(h => `<tr><td>Y${h.y} W${h.w}</td><td>${esc(h.race)} <small>${D.GRADES[h.grade].name}</small></td><td>${esc(h.horse)}</td><td>${C.placeStr(h.place)}/${h.n}</td><td>${money(h.prize)}</td></tr>`).join('') || '<tr><td colspan=5 class="muted">No rides yet.</td></tr>'}
+      <table class="tbl"><tr><th>When</th><th>Race</th><th>Horse</th><th>Rider</th><th>Result</th><th>Prize</th></tr>
+        ${S.history.slice(0, 25).map(h => `<tr><td>Y${h.y} W${h.w}</td><td>${esc(h.race)} <small>${D.GRADES[h.grade].name}</small></td><td>${esc(h.horse)}</td><td><small>${esc(h.rider || '')}</small></td><td>${C.placeStr(h.place)}/${h.n}</td><td>${money(h.prize)}</td></tr>`).join('') || '<tr><td colspan=6 class="muted">No rides yet.</td></tr>'}
       </table>`;
   }
 
@@ -389,7 +399,9 @@ const UI = (() => {
           <p class="muted">The bar shows current ability. The marker shows potential.</p>
         </div>
         <div class="hd-right">
+          ${S.manager && S.auto.scope !== 'off' ? `<div class="row"><button class="btn tiny ${C.isManaged(S, h) ? 'on' : 'ghost'}" data-act="toggleManaged" data-id="${h.id}" ${S.auto.scope === 'all' ? 'disabled title="Manager handles all horses (Staff tab)"' : ''}>${C.isManaged(S, h) ? '■' : '□'} Manager handles this horse</button></div>` : ''}
           <h3>Weekly plan</h3>
+          ${C.isManaged(S, h) && S.auto.training ? '<p class="muted">Your manager sets this horse\'s training each week. You can still override it for this week.</p>' : ''}
           ${racing ? '<p class="good">Entered in a race this week. Training resumes next week.</p>' : ''}
           <div class="plans">
             ${Object.entries(D.TRAINING).map(([k, t]) => {
@@ -426,24 +438,118 @@ const UI = (() => {
   }
 
   function raceDay() {
-    const queue = S.entries.slice();
-    const runNext = () => {
-      const e = queue.shift();
-      if (!e) return finishWeek();
-      const race = S.calendar[S.week - 1].find(r => r.id === e.raceId);
-      const horse = S.horses.find(h => h.id === e.horseId);
-      if (!race || !horse || race.done) return runNext();
+    const wk = S.calendar[S.week - 1] || [];
+    const groups = [];
+    for (const e of S.entries.slice()) {
+      const race = wk.find(r => r.id === e.raceId), horse = S.horses.find(h => h.id === e.horseId);
+      if (!race || !horse || race.done) continue;
       const el = C.eligibility(S, horse, race);
-      if (!el.ok) { toast(`${horse.name} withdrawn: ${el.why}`, true); S.entries = S.entries.filter(x => x !== e); return runNext(); }
-      const cfg = C.raceConfig(S, race, horse);
-      persist();
+      if (!el.ok) { toast(`${horse.name} withdrawn: ${el.why}`, true); S.entries = S.entries.filter(x => x !== e); continue; }
+      let g = groups.find(x => x.race === race);
+      if (!g) groups.push(g = { race, group: [] });
+      g.group.push(e);
+    }
+    const summary = [];
+    const plays = [];
+    for (const g of groups) {
+      const live = g.group.some(e => e.rider === 'player') && !S.auto.simMine;
+      if (live) { plays.push(g); continue; }
+      const res = RaceEngine.simulate(C.raceConfig(S, g.race, g.group, false));
+      summary.push({ out: C.applyResult(S, g.race, res, g.group), fees: g.race.fee * g.group.length, played: false });
+    }
+    persist();
+    const next = () => {
+      const g = plays.shift();
+      if (!g) return finishWeek(summary);
+      const cfg = C.raceConfig(S, g.race, g.group, true);
       startRace(cfg, res => {
-        const out = C.applyResult(S, race, horse, res);
+        const out = C.applyResult(S, g.race, res, g.group);
+        summary.push({ out, fees: g.race.fee * g.group.length, played: true });
         persist();
-        results(res, cfg, out, runNext, queue.length);
+        results(res, cfg, out, next, plays.length);
       });
     };
-    runNext();
+    next();
+  }
+
+  function raceDaySummary() {
+    const races = new Map();
+    for (const e of S.entries) { const g = races.get(e.raceId) || []; g.push(e); races.set(e.raceId, g); }
+    let live = 0, sim = 0;
+    for (const g of races.values()) (g.some(e => e.rider === 'player') && !S.auto.simMine ? live++ : sim++);
+    return `${live ? `You ride ${live} race${live > 1 ? 's' : ''} live` : 'No live rides'}${sim ? ` · ${sim} simulated` : ''}`;
+  }
+  function entryLabel(h) {
+    const e = S.entries.find(x => x.horseId === h.id);
+    if (!e) return 'Plan: ' + D.TRAINING[h.plan || 'rest'].name;
+    return 'RACING · ' + C.riderInfo(S, e.rider).name;
+  }
+  function riderOptions(raceId, horseId, cur) {
+    const free = C.availableRiders(S, raceId, horseId);
+    return ['player', ...S.jockeys.map(j => j.id)].map(id => {
+      const ri = C.riderInfo(S, id), ok = free.includes(id) || id === cur;
+      const extra = id === 'player' ? (S.auto.simMine ? ' · auto-ridden' : ' · ride live') : ` · skill ${Math.round(ri.skill * 100)} · ${C.ridesThisWeek(S, id)}/${D.JOCKEY_RIDES_PER_WEEK}`;
+      return `<option value="${id}" ${id === cur ? 'selected' : ''} ${ok ? '' : 'disabled'}>${esc(ri.name)}${extra}</option>`;
+    }).join('');
+  }
+
+  function tabStaff() {
+    const opt = (k, v, label, desc) => `<button class="plan ${S.auto[k] === v ? 'on' : ''}" data-act="setAuto" data-k="${k}" data-v="${v}"><b>${label}</b>${desc ? `<small>${desc}</small>` : ''}</button>`;
+    const pct = x => Math.round(x * 100);
+    return `
+      <h2>Jockeys <small>${S.jockeys.length}/${D.JOCKEY_MAX} retained · each rides up to ${D.JOCKEY_RIDES_PER_WEEK} races a week · takes 8% of prize money</small></h2>
+      <div class="hlist">
+        <div class="hcard static"><div class="hinfo"><div class="hname">${esc(S.jockey.name)} (you)</div>
+          <div class="hmeta">Level ${S.jockey.level} · Rides live with your own skill${S.auto.simMine ? ` · <b>auto-ride is ON</b> (simulated at skill ${pct(Math.min(0.9, 0.45 + S.jockey.level * 0.02))})` : ''} · no limit on rides</div></div></div>
+        ${S.jockeys.map(j => `<div class="hcard static"><div class="hinfo"><div class="hname">${esc(j.name)}</div>
+          <div class="hmeta">Skill <b>${pct(j.skill)}</b> · Age ${j.age} · Wage ${money(j.wage)}/wk · ${j.wins}W from ${j.rides} rides · earned ${money(j.earnings)} · this week ${C.ridesThisWeek(S, j.id)}/${D.JOCKEY_RIDES_PER_WEEK}</div>
+          <div class="sb" style="max-width:300px"><div class="sf" style="width:${pct(j.skill)}%"></div></div></div>
+          <button class="btn tiny danger" data-act="releaseJockey" data-id="${j.id}">Release</button></div>`).join('')}
+      </div>
+      <h3>Available jockeys <small class="muted">(signing fee = 3 weeks' wages; list refreshes every 3 weeks)</small></h3>
+      <div class="hlist">
+        ${S.jockeyMarket.map(j => `<div class="hcard static"><div class="hinfo"><div class="hname">${esc(j.name)}</div>
+          <div class="hmeta">Skill <b>${pct(j.skill)}</b> · Age ${j.age} · Wage ${money(j.wage)}/wk · Signing fee ${money(j.wage * 3)}</div>
+          <div class="sb" style="max-width:300px"><div class="sf" style="width:${pct(j.skill)}%"></div></div></div>
+          <button class="btn tiny" data-act="hireJockey" data-id="${j.id}" ${S.jockeys.length >= D.JOCKEY_MAX || S.money < j.wage * 3 ? 'disabled' : ''}>Sign</button></div>`).join('') || '<p class="muted">Nobody available right now.</p>'}
+      </div>
+
+      <h2>Schedule Manager</h2>
+      ${S.manager ? `<div class="card"><b>${esc(S.manager.name)}</b>, ${esc(S.manager.title)} · ${money(S.manager.wage)}/wk<br><small class="muted">${esc(S.manager.desc)}</small>
+        <div class="row gap"><button class="btn tiny" data-act="planNow" ${S.auto.scope === 'off' ? 'disabled' : ''}>Plan this week now</button><button class="btn tiny danger" data-act="fireManager">Let go</button></div></div>` : '<p class="muted">No manager. Hire one to plan race entries (and training) for you.</p>'}
+      <div class="facs">
+        ${S.managerMarket.map(m => `<div class="card fac"><h3>${esc(m.title)}</h3><p><b>${esc(m.name)}</b><br><small>${esc(m.desc)}</small></p>
+          <p>Planning skill ${pct(m.q)} · ${money(m.wage)}/wk<br><small>Signing fee ${money(m.wage * 4)}</small></p>
+          <button class="btn tiny" data-act="hireManager" data-t="${m.tier}" ${S.money < m.wage * 4 || (S.manager && S.manager.tier === m.tier) ? 'disabled' : ''}>${S.manager ? 'Switch to' : 'Hire'}</button></div>`).join('')}
+      </div>
+
+      <h2>Automation</h2>
+      <p class="muted">Anything from full manual control to fully automatic. The manager plans at the start of each week; entries you make yourself are never overridden.</p>
+      <h3>Who the manager handles ${S.manager ? '' : '<small class="muted">(needs a manager)</small>'}</h3>
+      <div class="plans">
+        ${opt('scope', 'off', 'Nobody: full manual', 'You choose every entry and training plan.')}
+        ${opt('scope', 'selected', 'Selected horses', 'Tick "Manager handles this horse" on each horse.')}
+        ${opt('scope', 'all', 'All horses: full automation', 'The manager runs the whole schedule.')}
+      </div>
+      <h3>Manager options</h3>
+      <div class="plans">
+        ${opt('training', true, 'Manager sets training', 'Picks training and rest each week.')}
+        ${opt('training', false, 'I set training', 'The manager only handles race entries.')}
+        ${opt('doubles', true, 'Allow 2 runners per race', 'May run two of your horses in the same race.')}
+        ${opt('doubles', false, 'One runner per race', '')}
+      </div>
+      <h3>Riders the manager books</h3>
+      <div class="plans">
+        ${opt('riders', 'best', 'You ride the best race', 'You get the top ride; hired jockeys take the rest.')}
+        ${opt('riders', 'you', 'You ride whenever you can', 'You ride one horse in every race you can.')}
+        ${opt('riders', 'hired', 'Hired jockeys only', 'You never ride; every race is simulated.')}
+      </div>
+      <h3>Your own rides</h3>
+      <div class="plans">
+        ${opt('simMine', false, 'Ride my races live', 'You play every race you ride.')}
+        ${opt('simMine', true, 'Auto-ride my races', 'Your rides are simulated using your jockey level. Fully hands-off.')}
+      </div>
+      ${S.manager && S.auto.scope === 'selected' ? `<h3>Managed horses</h3><div class="patterns">${S.horses.map(h => `<button class="btn tiny ${h.managed ? 'on' : 'ghost'}" data-act="toggleManaged" data-id="${h.id}">${h.managed ? '■' : '□'} ${esc(h.name)}</button>`).join('')}</div>` : ''}`;
   }
 
   function resultCategory(res, cfg) {
@@ -475,7 +581,7 @@ const UI = (() => {
           <div class="card">
             <table class="tbl">
               <tr><th>#</th><th>Horse</th><th>Stable</th><th>Margin</th><th>Time</th></tr>
-              ${res.order.map(r => `<tr class="${r.isPlayer ? 'me' : ''}"><td>${r.dnf ? 'F' : r.place}</td><td><span class="silkdot" style="background:${r.silks.c1};border-color:${r.silks.c2}"></span>${esc(r.horse.name)}${r.dq ? ' (DQ)' : ''}</td><td><small>${esc(r.stableName || '')}</small></td><td><small>${esc(r.margin)}</small></td><td><small>${r.dnf ? '-' : r.time.toFixed(2) + 's'}</small></td></tr>`).join('')}
+              ${res.order.map(r => `<tr class="${r.isPlayer ? 'me' : r.owned ? 'own' : ''}"><td>${r.dnf ? 'F' : r.place}</td><td><span class="silkdot" style="background:${r.silks.c1};border-color:${r.silks.c2}"></span>${esc(r.horse.name)}${r.dq ? ' (DQ)' : ''}</td><td><small>${esc(r.owned ? r.rider : r.stableName || '')}</small></td><td><small>${esc(r.margin)}</small></td><td><small>${r.dnf ? '-' : r.time.toFixed(2) + 's'}</small></td></tr>`).join('')}
             </table>
             <div class="kv">
               <div><small>Perfect strides</small><b>${st.perfects}</b></div>
@@ -499,18 +605,25 @@ const UI = (() => {
   }
   let resultsNext = null;
 
-  function finishWeek() {
+  function finishWeek(summary = []) {
     const rep = C.advanceWeek(S);
     persist();
     if (S.gameOver) return gameOver();
-    weekReport(rep);
+    weekReport(rep, summary);
   }
 
-  function weekReport(rep) {
+  function weekReport(rep, summary = []) {
+    const rows = summary.flatMap(x => x.out.horses.map(hh => ({ ...hh, played: x.played })));
     hub();
     const y = rep.year;
     modal(`
       <h2>Week Report</h2>
+      ${rows.length ? `<h3>Race results</h3><table class="tbl">
+        <tr><th>Race</th><th>Horse</th><th>Rider</th><th>Result</th><th>Prize</th></tr>
+        ${rows.map(x => `<tr class="${x.place === 1 && !x.dq && !x.dnf ? 'own' : ''}"><td>${esc(x.race)} <small>${D.GRADES[x.grade].name}</small></td><td>${esc(x.horse)}</td><td>${esc(x.rider)}${x.played ? '' : ' <small class="muted">(sim)</small>'}</td><td><b>${x.dq ? 'DQ' : x.dnf ? 'Fell' : C.placeStr(x.place)}</b>/${x.n}${x.injury ? ' <span class="bad">injured</span>' : ''}</td><td>${money(x.prize - x.cut)}</td></tr>`).join('')}
+      </table>
+      <p class="muted">Net prize after jockey cuts: <b>${money(rows.reduce((a, x) => a + x.prize - x.cut, 0))}</b>. Entry fees: ${money(rows.length ? summary.reduce((a, x) => a + x.fees, 0) : 0)}.</p>` : ''}
+      <h3>Stable</h3>
       <table class="tbl">
         <tr><th>Horse</th><th>Activity</th><th>Changes</th></tr>
         ${rep.training.map(t => `<tr><td>${esc(t.name)}</td><td>${esc(t.plan)}</td><td>${Object.entries(t.gains).filter(([, v]) => v > 0.05).map(([k, v]) => `${k} +${v.toFixed(1)}`).join(', ') || '-'}</td></tr>`).join('') || '<tr><td colspan=3 class="muted">No horses.</td></tr>'}
@@ -647,12 +760,29 @@ const UI = (() => {
       const race = S.calendar[S.week - 1].find(r => r.id === el.dataset.r);
       const horse = S.horses.find(h => h.id === hid);
       if (!horse) return toast('Pick a horse', true);
-      const e = C.eligibility(S, horse, race);
-      if (!e.ok) return toast(e.why, true);
-      S.entries.push({ raceId: race.id, horseId: horse.id });
+      const rid = document.getElementById('rid_' + el.dataset.r);
+      const err = C.enter(S, race.id, horse.id, rid ? rid.value : 'player');
+      if (err) return toast(err, true);
       persist(); Sfx.click(); hub(); toast(`${horse.name} entered in ${C.the(race.name)}`);
     },
-    scratch(el) { S.entries = S.entries.filter(e => e.raceId !== el.dataset.r); persist(); hub(); },
+    scratch(el) { S.entries = S.entries.filter(e => e.horseId !== el.dataset.h); persist(); hub(); },
+    setRider(el) { const err = C.setRider(S, el.dataset.h, el.value); if (err) toast(err, true); persist(); hub(); },
+    toggleManaged(el) { const h = S.horses.find(x => x.id === el.dataset.id); h.managed = !h.managed; persist(); hub(); openHorse(h.id); },
+    hireJockey(el) { const err = C.hireJockey(S, el.dataset.id); if (err) return toast(err, true); persist(); hub(); toast('Jockey signed'); },
+    releaseJockey(el) { if (!confirm('Release this jockey? Their rides this week are cancelled.')) return; C.releaseJockey(S, el.dataset.id); persist(); hub(); },
+    hireManager(el) {
+      if (S.manager && !confirm(`Replace ${S.manager.name}?`)) return;
+      const err = C.hireManager(S, el.dataset.t); if (err) return toast(err, true);
+      const p = C.managerPlan(S); S.coach = { text: "A manager? So now someone ELSE can make your decisions. Finally, some competence.", pose: 'crossed', expr: 'smirk' };
+      persist(); hub(); toast(`Manager hired. ${p.entered} entries planned for this week.`);
+    },
+    fireManager() { if (!confirm('Let your manager go?')) return; C.fireManager(S); persist(); hub(); },
+    setAuto(el) {
+      const k = el.dataset.k; let v = el.dataset.v;
+      if (v === 'true' || v === 'false') v = v === 'true';
+      S.auto[k] = v; persist(); hub();
+    },
+    planNow() { const p = C.managerPlan(S); persist(); hub(); toast(`${S.manager.name} planned ${p.entered} entr${p.entered === 1 ? 'y' : 'ies'}.`); },
     raceDay,
     advance() {
       if (!S.horses.length && !S.market.length) { }
@@ -713,6 +843,10 @@ const UI = (() => {
       if (!el) return;
       const a = actions[el.dataset.act];
       if (a) { Sfx.resume(); e.preventDefault(); a(el); }
+    });
+    document.addEventListener('change', e => {
+      const el = e.target.closest('[data-change]');
+      if (el && actions[el.dataset.change]) actions[el.dataset.change](el);
     });
     document.addEventListener('keydown', e => {
       if (e.code === 'Escape' && $('#modal')) closeModal();
