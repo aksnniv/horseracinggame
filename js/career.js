@@ -171,9 +171,15 @@ const Career = (() => {
   function addNews(s, text) { s.news.unshift({ y: s.year, w: s.week, text }); if (s.news.length > 60) s.news.length = 60; }
 
   // ---------------------------------------------------------------- facilities / capacity
+  /** Career cheat toggle helpers. */
+  const cc = (s, k) => !!(s.ccheats && s.ccheats[k]);
+  const entryFee = (s, r) => cc(s, 'freeEntries') ? 0 : r.fee;
+  const buyPrice = (s, h) => cc(s, 'freeHorses') ? 0 : h.price;
+  const signFee = (s, wage, mult) => cc(s, 'freeStaff') ? 0 : wage * mult;
+  const studFee = (s, o) => cc(s, 'freeStuds') ? 0 : o.fee;
   const capacity = s => 2 + s.facilities.stables;
   const breedCapacity = s => 1 + s.facilities.breeding;
-  function upgradeCost(s, k) { const l = s.facilities[k]; return l >= 5 ? null : D.FAC_COST[l]; }
+  function upgradeCost(s, k) { const l = s.facilities[k]; return l >= 5 ? null : cc(s, 'freeUpgrades') ? 0 : D.FAC_COST[l]; }
   function upgrade(s, k) {
     const c = upgradeCost(s, k);
     if (c == null || s.money < c) return false;
@@ -202,10 +208,11 @@ const Career = (() => {
     if (i < 0) return 'Not found';
     const h = s.market[i];
     if (s.horses.length >= capacity(s)) return 'Stable is full. Upgrade the Stable Barn or sell a horse.';
-    if (s.money < h.price) return 'Not enough money.';
-    s.money -= h.price; h.owner = 'player'; delete h.potRead; h.plan = 'rest';
+    const price = buyPrice(s, h);
+    if (s.money < price) return 'Not enough money.';
+    s.money -= price; h.owner = 'player'; delete h.potRead; h.plan = 'rest';
     s.horses.push(h); s.market.splice(i, 1);
-    addNews(s, `Purchased ${h.name} for $${h.price.toLocaleString()}.`);
+    addNews(s, `Purchased ${h.name} for $${price.toLocaleString()}.`);
     return null;
   }
   function sell(s, id) {
@@ -244,8 +251,9 @@ const Career = (() => {
     if (mare.bredYear === s.year) return 'This mare has already been bred this year.';
     const sire = breedOptions(s).find(o => o.id === sireId);
     if (!sire) return 'Choose a sire.';
-    if (s.money < sire.fee) return 'Not enough money for the stud fee.';
-    s.money -= sire.fee; mare.bredYear = s.year;
+    const sf = studFee(s, sire);
+    if (s.money < sf) return 'Not enough money for the stud fee.';
+    s.money -= sf; mare.bredYear = s.year;
     s.foals.push({ dam: mare.name, damPeak: mare.peak, damTraits: mare.traits.slice(), damProfile: mare.profile, sire: sire.name.replace(' (own)', ''), sireQ: sire.q, due: s.year + 1 });
     addNews(s, `${mare.name} has been covered by ${sire.name.replace(' (own)', '')}. Foal due next season.`);
     return null;
@@ -280,11 +288,12 @@ const Career = (() => {
     if (s.entries.filter(e => e.raceId === race.id && e.horseId !== h.id).length >= D.MAX_OWN_PER_RACE) return { ok: false, why: `Already ${D.MAX_OWN_PER_RACE} of yours` };
     if (G.maiden && h.record.wins > 0) return { ok: false, why: 'Maidens only' };
     const r = rating(h, race.hurdles);
+    if (cc(s, 'allRaces')) return s.money < entryFee(s, race) ? { ok: false, why: 'Cannot afford fee' } : { ok: true };
     if (G.maxRating && r > G.maxRating) return { ok: false, why: `Rating > ${G.maxRating}` };
     if (race.grade === 'CROWN') {
       if (s.rep < G.rep && !hasStandingsInvite(s)) return { ok: false, why: `Rep ${G.rep} or top-3 stable` };
     } else if (s.rep < G.rep) return { ok: false, why: `Needs rep ${G.rep}` };
-    if (s.money < race.fee) return { ok: false, why: 'Cannot afford fee' };
+    if (s.money < entryFee(s, race)) return { ok: false, why: 'Cannot afford fee' };
     return { ok: true };
   }
 
@@ -406,16 +415,17 @@ const Career = (() => {
       const prize = ok ? Math.round(race.purse * (D.PURSE_SPLIT[place - 1] || 0)) : 0;
       const ri = riderInfo(s, e.rider);
       const jk = e.rider !== 'player' ? s.jockeys.find(j => j.id === e.rider) : null;
-      const cut = jk ? Math.round(prize * 0.08) : 0;
+      const cut = jk && !cc(s, 'freeStaff') ? Math.round(prize * 0.08) : 0;
       let fine = 0;
-      s.money -= race.fee;
+      const fee = entryFee(s, race);
+      s.money -= fee;
       if (row.isPlayer) {
-        if (row.dq) { fine = 2000 + race.fee; out.lines.push('DISQUALIFIED by the stewards (excessive whip).'); }
+        if (row.dq) { fine = 2000 + fee; out.lines.push('DISQUALIFIED by the stewards (excessive whip).'); }
         else if (res.stats.whips > 7) { fine = 500 * (res.stats.whips - 7); out.lines.push(`Stewards fine for whip use: -$${fine.toLocaleString()}`); }
       }
       s.money += prize - fine - cut;
       out.prize += prize; out.fine += fine;
-      out.lines.push(`${horse.name} · ${ri.name}: ${row.dq ? 'DQ' : row.dnf ? 'fell' : placeStr(place) + '/' + n}${prize ? ` · +$${prize.toLocaleString()}` : ''}${cut ? ` (jockey's 8%: -$${cut.toLocaleString()})` : ''} · fee -$${race.fee.toLocaleString()}`);
+      out.lines.push(`${horse.name} · ${ri.name}: ${row.dq ? 'DQ' : row.dnf ? 'fell' : placeStr(place) + '/' + n}${prize ? ` · +$${prize.toLocaleString()}` : ''}${cut ? ` (jockey's 8%: -$${cut.toLocaleString()})` : ''}${fee ? ` · fee -$${fee.toLocaleString()}` : ''}`);
       // reputation
       let rep = 0;
       if (ok) {
@@ -435,7 +445,8 @@ const Career = (() => {
       if (row.fell) inj += 0.25;
       inj *= 1.25 - s.facilities.vet * 0.12;
       let injury = 0;
-      if (Math.random() < inj) {
+      if (cc(s, 'noFatigue')) horse.fatigue = 0;
+      if (!cc(s, 'noInjuries') && Math.random() < inj) {
         injury = horse.injury = Math.max(1, randi(2, 6) - Math.floor(s.facilities.vet / 2));
         out.lines.push(`${horse.name} came back sore: out for ${horse.injury} week(s).`);
       }
@@ -495,12 +506,12 @@ const Career = (() => {
     }
     s.managerMarket = D.MANAGER_TIERS.map(t => ({ ...t, name: D.personName() }));
   }
-  const wages = s => s.jockeys.reduce((a, j) => a + j.wage, 0) + (s.manager ? s.manager.wage : 0);
+  const wages = s => cc(s, 'freeStaff') ? 0 : s.jockeys.reduce((a, j) => a + j.wage, 0) + (s.manager ? s.manager.wage : 0);
   function hireJockey(s, id) {
     const j = s.jockeyMarket.find(x => x.id === id);
     if (!j) return 'Not found';
     if (s.jockeys.length >= D.JOCKEY_MAX) return `You can retain at most ${D.JOCKEY_MAX} jockeys.`;
-    const fee = j.wage * 3;
+    const fee = signFee(s, j.wage, 3);
     if (s.money < fee) return `Signing fee is $${fee.toLocaleString()}.`;
     s.money -= fee;
     s.jockeys.push(j); s.jockeyMarket = s.jockeyMarket.filter(x => x !== j);
@@ -517,7 +528,7 @@ const Career = (() => {
   function hireManager(s, tier) {
     const m = s.managerMarket.find(x => x.tier === tier);
     if (!m) return 'Not found';
-    const fee = m.wage * 4;
+    const fee = signFee(s, m.wage, 4);
     if (s.money < fee) return `Signing fee is $${fee.toLocaleString()}.`;
     s.money -= fee;
     s.manager = { ...m };
@@ -550,7 +561,7 @@ const Career = (() => {
     const z = (eff - mid) / 5;
     const pWin = 1 / (1 + Math.exp(-(z * 1.6 - 1.2)));
     const pPlace = 1 / (1 + Math.exp(-(z * 1.6)));
-    return r.purse * (pWin * 0.58 + (pPlace - pWin) * 0.15) + G.repWin * 500 * pWin - r.fee;
+    return r.purse * (pWin * 0.58 + (pPlace - pWin) * 0.15) + G.repWin * 500 * pWin - entryFee(s, r);
   }
 
   function managerTraining(s, h, q, restAt) {
@@ -588,7 +599,7 @@ const Career = (() => {
       for (const r of wk) {
         if (r.done || !eligibility(s, h, r).ok) continue;
         const ev = expectedValue(s, h, r) + rand(-1, 1) * (1 - q) * r.purse * 0.2;
-        if (ev > r.fee * 0.5) cands.push({ h, r, ev });
+        if (ev > entryFee(s, r) * 0.5) cands.push({ h, r, ev });
       }
     }
     cands.sort((a, b) => b.ev - a.ev);
@@ -634,7 +645,7 @@ const Career = (() => {
     if (T.main) {
       const g = trainingPreview(s, h, planKey);
       for (const k in g) {
-        const add = g[k] * rand(0.7, 1.3);
+        const add = g[k] * rand(0.7, 1.3) * (cc(s, 'turboTraining') ? 3 : 1);
         const before = h.stats[k];
         h.stats[k] = Math.min(h.pot[k], h.stats[k] + add);
         res.gains[k] = h.stats[k] - before;
@@ -643,8 +654,8 @@ const Career = (() => {
     let fat = T.fatigue;
     if (fat > 0 && h.traits.includes('workhorse')) fat *= 0.6;
     if (planKey === 'rest') fat -= s.facilities.vet * 5;
-    h.fatigue = clamp(h.fatigue + fat, 0, 100);
-    if (T.fatigue > 0 && h.fatigue > 55) {
+    h.fatigue = cc(s, 'noFatigue') ? 0 : clamp(h.fatigue + fat, 0, 100);
+    if (!cc(s, 'noInjuries') && T.fatigue > 0 && h.fatigue > 55) {
       let c = (h.fatigue - 55) * 0.004;
       if (h.traits.includes('fragile')) c *= 2;
       c *= 1.25 - s.facilities.vet * 0.12;
@@ -678,6 +689,7 @@ const Career = (() => {
   }
 
   function upkeep(s) {
+    if (cc(s, 'noUpkeep')) return 0;
     const facil = Object.values(s.facilities).reduce((a, b) => a + b, 0) - 5;
     return s.horses.length * 350 + s.breeders.length * 200 + facil * 250 + wages(s);
   }
@@ -800,6 +812,6 @@ const Career = (() => {
   return {
     the, STATS, PROFILES, rating, potRating, flatRating, makeHorse, sexLabel, value, horseSprite, generateCalendar, newCareer, starterChoices,
     save, load, hasSave, wipe, addNews, capacity, breedCapacity, upgradeCost, upgrade, refreshMarket, buy, sell, retireToBreeding, releaseBreeder,
-    breedOptions, breed, eligibility, raceConfig, riderInfo, availableRiders, ridesThisWeek, enter, setRider, refreshStaffMarket, wages, hireJockey, releaseJockey, hireManager, fireManager, managedHorses, isManaged, managerPlan, expectedValue, buildField, aiRunnerCfg, applyResult, trainingPreview, advanceWeek, standings, upkeep, placeStr,
+    breedOptions, breed, eligibility, raceConfig, riderInfo, availableRiders, ridesThisWeek, enter, setRider, refreshStaffMarket, wages, hireJockey, entryFee, buyPrice, signFee, studFee, releaseJockey, hireManager, fireManager, managedHorses, isManaged, managerPlan, expectedValue, buildField, aiRunnerCfg, applyResult, trainingPreview, advanceWeek, standings, upkeep, placeStr,
   };
 })();

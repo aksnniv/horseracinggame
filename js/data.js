@@ -71,6 +71,19 @@ const Data = (() => {
   const diff = k => DIFFICULTY[k] || DIFFICULTY.normal;
 
   // ---- Cheats & assists (stored per browser, apply to every race) ----
+  /** Career-wide cheat toggles, stored on the career save. */
+  const CAREER_TOGGLES = {
+    freeUpgrades: { name: 'Free Upgrades', desc: 'Facility upgrades cost nothing.' },
+    freeHorses: { name: 'Free Horses', desc: 'Every horse on the market is free.' },
+    freeStaff: { name: 'Free Staff', desc: 'No signing fees or wages for jockeys and managers.' },
+    freeEntries: { name: 'Free Entries', desc: 'Race entry fees are waived.' },
+    freeStuds: { name: 'Free Stud Fees', desc: 'Breed to any stallion for free.' },
+    noUpkeep: { name: 'No Upkeep', desc: 'Weekly running costs are $0.' },
+    noInjuries: { name: 'Iron Legs', desc: 'Your horses never get injured.' },
+    noFatigue: { name: 'Never Tired', desc: 'Your horses never build up fatigue.' },
+    allRaces: { name: 'All-Access Pass', desc: 'Ignore reputation and rating limits for entries.' },
+    turboTraining: { name: 'Turbo Training', desc: 'Training gains are tripled.' },
+  };
   const CHEATS = {
     autoRhythm: { name: 'Auto-Rhythm', desc: 'Every stride is a Perfect. You just steer.' },
     infStamina: { name: 'Bottomless Tank', desc: 'Your horse never runs out of stamina.' },
@@ -399,6 +412,6 @@ const Data = (() => {
   return {
     MANAGER_TIERS, JOCKEY_MAX, JOCKEY_RIDES_PER_WEEK, MAX_OWN_PER_RACE, AUTO_DEFAULT, CHEATS, ASSISTS, cheats, setCheat, anyCheat, DIFFICULTY, diff, rand, randi, pick, clamp, uid, horseName, personName, RIVAL_STABLES, SILK_COLORS, PATTERNS, TRAITS, TRAIT_KEYS,
     GRADES, GRADE_ORDER, GRADE_SKILL, WEEKS_PER_YEAR, FEATURES, TRACKS, DISTANCES, GOINGS, PURSE_SPLIT, TRAINING,
-    FACILITIES, FAC_COST, STUDS, COACH_NAME, coachLine,
+    FACILITIES, FAC_COST, STUDS, CAREER_TOGGLES, COACH_NAME, coachLine,
   };
 })();

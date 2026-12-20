@@ -177,7 +177,7 @@ const UI = (() => {
             <div><small>Reputation</small><b>${S.rep.toFixed(1)}</b></div>
             <div><small>Jockey</small><b>${esc(S.jockey.name)} L${S.jockey.level}</b><div class="xp"><i style="width:${S.jockey.xp / (S.jockey.level * 100) * 100}%"></i></div></div>
           </div>
-          <div class="topbtns"><button class="btn tiny ghost" data-act="cheatMenu">Cheats${D.anyCheat(D.cheats()) ? ' (ON)' : ''}</button><button class="btn tiny ghost" data-act="diffMenu">Difficulty: ${D.diff(S.difficulty).name}</button><button class="btn tiny ghost" data-act="howto">Help</button><button class="btn tiny ghost" data-act="mute">${Sfx.isMuted() ? 'Sound off' : 'Sound on'}</button><button class="btn tiny ghost" data-act="saveQuit">Save &amp; Quit</button></div>
+          <div class="topbtns"><button class="btn tiny ghost" data-act="cheatMenu">Cheats${D.anyCheat(D.cheats()) || Object.values(S.ccheats || {}).some(Boolean) ? ' (ON)' : ''}</button><button class="btn tiny ghost" data-act="diffMenu">Difficulty: ${D.diff(S.difficulty).name}</button><button class="btn tiny ghost" data-act="howto">Help</button><button class="btn tiny ghost" data-act="mute">${Sfx.isMuted() ? 'Sound off' : 'Sound on'}</button><button class="btn tiny ghost" data-act="saveQuit">Save &amp; Quit</button></div>
         </header>
         <nav class="tabs">${tabs.map(([k, n]) => `<button class="tab ${tab === k ? 'on' : ''}" data-act="tab" data-t="${k}">${n}</button>`).join('')}</nav>
         <div class="hubbody">
@@ -261,7 +261,7 @@ const UI = (() => {
           const enterUI = room && any ? (riders.length ? `<select id="sel_${r.id}">${opts}</select> <select id="rid_${r.id}">${riderOptions(r.id, null, riders[0])}</select> <button class="btn tiny" data-act="enter" data-r="${r.id}">Enter</button>` : '<small class="muted">No free rider. Hire a jockey in Staff.</small>') : '';
           return `<tr class="${r.feature ? 'feature' : ''} ${entered ? 'entered' : ''}">
             <td><b>${esc(r.name)}</b>${r.crown ? ' <span class="chip gold">Triple Crown leg ' + r.crown + '</span>' : ''}${r.hurdles ? ' <span class="chip">Hurdles</span>' : ''}<br><small>${esc(r.track)} · ${r.fieldSize} runners${G.maxRating ? ' · max rating ' + G.maxRating : ''}${G.maiden ? ' · maidens only' : ''}${G.rep ? ' · rep ' + G.rep + '+' : ''}</small></td>
-            <td>${G.name}</td><td>${r.dist}m<br><small>${r.surface}</small></td><td>${r.going}</td><td>${money(r.purse)}</td><td>${money(r.fee)}</td>
+            <td>${G.name}</td><td>${r.dist}m<br><small>${r.surface}</small></td><td>${r.going}</td><td>${money(r.purse)}</td><td>${money(C.entryFee(S, r))}</td>
             <td>${mine.map(e => { const h = S.horses.find(x => x.id === e.horseId); return `<div class="good">✔ ${esc(h ? h.name : '?')} <small>· ${esc(C.riderInfo(S, e.rider).name)}</small> <button class="btn tiny ghost" data-act="scratch" data-h="${e.horseId}">x</button></div>`; }).join('')}
               ${enterUI || (!entered ? '<small class="muted">No eligible horse</small>' : room ? '' : `<small class="muted">${D.MAX_OWN_PER_RACE} of yours max</small>`)}</td>
           </tr>`;
@@ -289,7 +289,7 @@ const UI = (() => {
               <div class="mini-stats">${C.STATS.map(k => `<span>${k.slice(0, 3).toUpperCase()} ${Math.round(h.stats[k])}</span>`).join('')}</div>
               <div class="chips">${traitChips(h)}</div>
             </div>
-            <div class="buy"><b>${money(h.price)}</b><button class="btn" data-act="buy" data-id="${h.id}" ${S.money < h.price ? 'disabled' : ''}>Buy</button></div>
+            <div class="buy"><b>${money(C.buyPrice(S, h))}</b><button class="btn" data-act="buy" data-id="${h.id}" ${S.money < C.buyPrice(S, h) ? 'disabled' : ''}>Buy</button></div>
           </div>`).join('')}
       </div>`;
   }
@@ -308,7 +308,7 @@ const UI = (() => {
           <h3>Arrange a covering</h3>
           <div class="row">
             <label>Mare <select id="brMare">${mares.map(m => `<option value="${m.id}" ${m.bredYear === S.year ? 'disabled' : ''}>${esc(m.name)} (peak ${m.peak})</option>`).join('')}</select></label>
-            <label>Sire <select id="brSire">${opts.map(o => `<option value="${o.id}">${esc(o.name)} · quality ${o.q} · ${o.fee ? money(o.fee) : 'free'}</option>`).join('')}</select></label>
+            <label>Sire <select id="brSire">${opts.map(o => `<option value="${o.id}">${esc(o.name)} · quality ${o.q} · ${C.studFee(S, o) ? money(C.studFee(S, o)) : 'free'}</option>`).join('')}</select></label>
             <button class="btn" data-act="breed">Breed</button>
           </div>
         </div>` : ''}
@@ -455,7 +455,7 @@ const UI = (() => {
       const live = g.group.some(e => e.rider === 'player') && !S.auto.simMine;
       if (live) { plays.push(g); continue; }
       const res = RaceEngine.simulate(C.raceConfig(S, g.race, g.group, false));
-      summary.push({ out: C.applyResult(S, g.race, res, g.group), fees: g.race.fee * g.group.length, played: false });
+      summary.push({ out: C.applyResult(S, g.race, res, g.group), fees: C.entryFee(S, g.race) * g.group.length, played: false });
     }
     persist();
     const next = () => {
@@ -464,7 +464,7 @@ const UI = (() => {
       const cfg = C.raceConfig(S, g.race, g.group, true);
       startRace(cfg, res => {
         const out = C.applyResult(S, g.race, res, g.group);
-        summary.push({ out, fees: g.race.fee * g.group.length, played: true });
+        summary.push({ out, fees: C.entryFee(S, g.race) * g.group.length, played: true });
         persist();
         results(res, cfg, out, next, plays.length);
       });
@@ -509,9 +509,9 @@ const UI = (() => {
       <h3>Available jockeys <small class="muted">(signing fee = 3 weeks' wages; list refreshes every 3 weeks)</small></h3>
       <div class="hlist">
         ${S.jockeyMarket.map(j => `<div class="hcard static"><div class="hinfo"><div class="hname">${esc(j.name)}</div>
-          <div class="hmeta">Skill <b>${pct(j.skill)}</b> · Age ${j.age} · Wage ${money(j.wage)}/wk · Signing fee ${money(j.wage * 3)}</div>
+          <div class="hmeta">Skill <b>${pct(j.skill)}</b> · Age ${j.age} · Wage ${money(j.wage)}/wk · Signing fee ${money(C.signFee(S, j.wage, 3))}</div>
           <div class="sb" style="max-width:300px"><div class="sf" style="width:${pct(j.skill)}%"></div></div></div>
-          <button class="btn tiny" data-act="hireJockey" data-id="${j.id}" ${S.jockeys.length >= D.JOCKEY_MAX || S.money < j.wage * 3 ? 'disabled' : ''}>Sign</button></div>`).join('') || '<p class="muted">Nobody available right now.</p>'}
+          <button class="btn tiny" data-act="hireJockey" data-id="${j.id}" ${S.jockeys.length >= D.JOCKEY_MAX || S.money < C.signFee(S, j.wage, 3) ? 'disabled' : ''}>Sign</button></div>`).join('') || '<p class="muted">Nobody available right now.</p>'}
       </div>
 
       <h2>Schedule Manager</h2>
@@ -519,8 +519,8 @@ const UI = (() => {
         <div class="row gap"><button class="btn tiny" data-act="planNow" ${S.auto.scope === 'off' ? 'disabled' : ''}>Plan this week now</button><button class="btn tiny danger" data-act="fireManager">Let go</button></div></div>` : '<p class="muted">No manager. Hire one to plan race entries (and training) for you.</p>'}
       <div class="facs">
         ${S.managerMarket.map(m => `<div class="card fac"><h3>${esc(m.title)}</h3><p><b>${esc(m.name)}</b><br><small>${esc(m.desc)}</small></p>
-          <p>Planning skill ${pct(m.q)} · ${money(m.wage)}/wk<br><small>Signing fee ${money(m.wage * 4)}</small></p>
-          <button class="btn tiny" data-act="hireManager" data-t="${m.tier}" ${S.money < m.wage * 4 || (S.manager && S.manager.tier === m.tier) ? 'disabled' : ''}>${S.manager ? 'Switch to' : 'Hire'}</button></div>`).join('')}
+          <p>Planning skill ${pct(m.q)} · ${money(m.wage)}/wk<br><small>Signing fee ${money(C.signFee(S, m.wage, 4))}</small></p>
+          <button class="btn tiny" data-act="hireManager" data-t="${m.tier}" ${S.money < C.signFee(S, m.wage, 4) || (S.manager && S.manager.tier === m.tier) ? 'disabled' : ''}>${S.manager ? 'Switch to' : 'Hire'}</button></div>`).join('')}
       </div>
 
       <h2>Automation</h2>
@@ -658,7 +658,11 @@ const UI = (() => {
     const c = D.cheats();
     const tog = (k, d) => `<button class="plan ${c[k] ? 'on' : ''}" data-act="toggleCheat" data-k="${k}"><b>${c[k] ? '■' : '□'} ${esc(d.name)}</b><small>${esc(d.desc)}</small></button>`;
     const inCareer = S && !document.querySelector('.race-wrap');
-    const cc = [['money', '+$100,000'], ['rep', '+20 Reputation'], ['heal', 'Heal & refresh all horses'], ['maxStats', 'Max stats to potential'], ['potential', '+10 potential (all horses)'], ['jockey', 'Jockey +5 levels'], ['facilities', 'Max all facilities'], ['market', 'Refresh market']];
+    const cc = [['money', '+$100,000'], ['rep', '+20 Reputation'], ['heal', 'Heal & refresh all horses'], ['maxStats', 'Max stats to potential'], ['potential', '+10 potential (all horses)'], ['jockey', 'Jockey +5 levels'], ['facilities', 'Max all facilities'], ['market', 'Refresh market'],
+      ['million', '+$1,000,000'], ['maxRep', 'Max reputation'], ['clearDebt', 'Clear debt'], ['maxJockey', 'Max jockey level'], ['maxHired', 'Max hired jockey skill'],
+      ['eliteManager', 'Free Elite Manager'], ['staffMarket', 'Refresh jockey market'], ['youth', 'Youth tonic (all horses age 3)'], ['perfectForm', 'Peak form (all horses)'], ['fillStable', 'Fill stable (free horses)']];
+    const ct = S ? (S.ccheats || {}) : {};
+    const ctog = (k, d) => `<button class="plan ${ct[k] ? 'on' : ''}" data-act="toggleCareerCheat" data-k="${k}"><b>${ct[k] ? '■' : '□'} ${esc(d.name)}</b><small>${esc(d.desc)}</small></button>`;
     modal(`
       <h2>Cheats</h2>
       ${coachBox(D.coachLine('cheatMenu'), true)}
@@ -666,7 +670,9 @@ const UI = (() => {
       <div class="plans">${Object.entries(D.CHEATS).map(([k, d]) => tog(k, d)).join('')}</div>
       <h3>Rhythm assists <small class="muted">(not cheats: the coach won't mention them)</small></h3>
       <div class="plans">${Object.entries(D.ASSISTS).map(([k, d]) => tog(k, d)).join('')}</div>
-      ${inCareer ? `<h3>Career cheats <small class="muted">(one-shot)</small></h3>
+      ${inCareer ? `<h3>Career toggles <small class="muted">(stay on for this career until you switch them off)</small></h3>
+        <div class="plans">${Object.entries(D.CAREER_TOGGLES).map(([k, d]) => ctog(k, d)).join('')}</div>
+        <h3>Career boosts <small class="muted">(one-shot)</small></h3>
         <div class="patterns">${cc.map(([k, n]) => `<button class="btn tiny" data-act="careerCheat" data-k="${k}">${n}</button>`).join('')}</div>` : '<p class="muted">Career cheats (money, reputation, stats...) are available from the stable hub during a career.</p>'}
       <p class="muted">Races ridden with cheats on are marked on the results screen.</p>
       <div class="center"><button class="btn" data-act="closeModal">Done</button></div>`, 'wide');
@@ -807,6 +813,14 @@ const UI = (() => {
     qGo: quickGo,
     cheatMenu() { renderCheats(); },
     toggleCheat(el) { const k = el.dataset.k; D.setCheat(k, !D.cheats()[k]); Sfx.click(); if (S && document.querySelector('.hub')) hub(); renderCheats(); },
+    toggleCareerCheat(el) {
+      if (!S) return;
+      const k = el.dataset.k;
+      S.ccheats = S.ccheats || {};
+      S.ccheats[k] = !S.ccheats[k];
+      if (S.ccheats[k]) { S.careerCheats = (S.careerCheats || 0) + 1; S.coach = D.coachLine('cheatMenu'); }
+      persist(); Sfx.click(); hub(); renderCheats();
+    },
     careerCheat(el) {
       if (!S) return;
       const k = el.dataset.k;
@@ -818,6 +832,16 @@ const UI = (() => {
       else if (k === 'jockey') { S.jockey.level = Math.min(25, S.jockey.level + 5); toast('Jockey +5 levels'); }
       else if (k === 'facilities') { for (const f in S.facilities) S.facilities[f] = 5; toast('All facilities maxed'); }
       else if (k === 'market') { C.refreshMarket(S); toast('Market refreshed'); }
+      else if (k === 'million') { S.money += 1000000; toast('+$1,000,000. Nobody asks questions.'); }
+      else if (k === 'maxRep') { S.rep = 100; toast('Reputation maxed'); }
+      else if (k === 'clearDebt') { S.money = Math.max(S.money, 0); S.weeksBroke = 0; toast('Debt cleared'); }
+      else if (k === 'maxJockey') { S.jockey.level = 25; S.jockey.xp = 0; toast('Jockey level 25'); }
+      else if (k === 'maxHired') { if (!S.jockeys.length) return toast('Hire a jockey first', true); for (const j of S.jockeys) j.skill = 0.95; toast('All hired jockeys at max skill'); }
+      else if (k === 'eliteManager') { const m = S.managerMarket.find(x => x.tier === 'elite') || D.MANAGER_TIERS.find(x => x.tier === 'elite'); S.manager = { ...m, name: m.name || D.personName() }; if (S.auto.scope === 'off') S.auto.scope = 'all'; toast(`${S.manager.name} hired for free`); }
+      else if (k === 'staffMarket') { C.refreshStaffMarket(S); toast('Jockey market refreshed'); }
+      else if (k === 'youth') { for (const h of S.horses) h.age = 3; toast('Every horse is 3 again'); }
+      else if (k === 'perfectForm') { for (const h of S.horses) h.form = 5; toast('All horses in peak form'); }
+      else if (k === 'fillStable') { let n = 0; while (S.market.length && S.horses.length < C.capacity(S)) { const h = S.market[0]; h.price = 0; C.buy(S, h.id); n++; } C.refreshMarket(S); toast(n ? `Added ${n} horse(s)` : 'Stable is already full', !n); }
       S.careerCheats = (S.careerCheats || 0) + 1;
       S.coach = D.coachLine('cheatMenu');
       persist(); Sfx.click(); hub(); renderCheats();

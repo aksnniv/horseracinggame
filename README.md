@@ -33,7 +33,8 @@ Casual and Easy also use a little less stamina and give your horse a small speed
 Open **Cheats** from the title screen, the stable hub or Quick Race.
 
 - **Race cheats** (toggles that apply to every race): Auto-Rhythm, Bottomless Tank (infinite stamina), Turbo Oats (+8% speed), Ghost Horse (no traffic), Auto-Jump, Bribed Stewards (no whip penalties), Mute the Coach (she gets one line about it).
-- **Career cheats** (one-shot, from the hub): +$100,000, +20 reputation, heal and refresh all horses, max stats to potential, +10 potential, jockey +5 levels, max all facilities, refresh the market.
+- **Career toggles** (from the hub; they stay on for that career until you switch them off): Free Upgrades, Free Horses, Free Staff (no signing fees, wages or jockey prize cut), Free Entries, Free Stud Fees, No Upkeep, Iron Legs (no injuries), Never Tired (no fatigue), All-Access Pass (ignore reputation and rating limits) and Turbo Training (3x training gains).
+- **Career boosts** (one-shot, from the hub): +$100,000, +$1,000,000, +20 reputation, max reputation, clear debt, heal and refresh all horses, max stats to potential, +10 potential, peak form, youth tonic (all horses age 3), jockey +5 levels, max jockey level, max hired jockey skill, free Elite Manager, max all facilities, fill the stable with free horses, and refresh the horse or jockey market.
 - **Rhythm assists** (on by default, not counted as cheating): a **beat tick** sound right on the centre of the green zone, and **EARLY / LATE** hints after each non-perfect tap.
 
 Races ridden with cheats on are marked on the results screen, and the coach notices.
